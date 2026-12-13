@@ -6,8 +6,10 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.View;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -33,6 +35,7 @@ public class MainActivity extends Activity {
     private static final int RC_WEB = 2;
     private static final int RC_FILE = 3;
     private static final int RC_CAMERA = 4;
+    private static final int RC_APK = 5;
 
     private WebView web;
     private NovaBridge bridge;
@@ -188,6 +191,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RC_APK) {
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                List<Uri> uris = new ArrayList<>();
+                if (data.getClipData() != null) {
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++)
+                        uris.add(data.getClipData().getItemAt(i).getUri());
+                } else if (data.getData() != null) {
+                    uris.add(data.getData());
+                }
+                if (!uris.isEmpty()) bridge.importApks(uris);
+            }
+            return;
+        }
         if (requestCode != RC_FILE && requestCode != RC_CAMERA) return;
         ValueCallback<Uri[]> cb = fileCallback;
         fileCallback = null;
@@ -197,6 +213,38 @@ public class MainActivity extends Activity {
         } else {
             cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
         }
+    }
+
+    // ------------------------------------------------------------------ APK library
+
+    void pickApks() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/vnd.android.package-archive", "application/octet-stream"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(i, RC_APK);
+        } catch (ActivityNotFoundException ignored) { }
+    }
+
+    /** @return false if the user first has to allow "install unknown apps" for Nova. */
+    boolean installApk(File apk) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException ignored) { }
+            return false;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+        } catch (Exception ignored) { }
+        return true;
     }
 
     // ------------------------------------------------------------------ lifecycle

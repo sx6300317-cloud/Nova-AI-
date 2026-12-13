@@ -10,17 +10,19 @@ new vm.Script(script);
 assert(!/gsk_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{20,}|AQ\.[A-Za-z0-9_-]{20,}/.test(html), 'key found in HTML!');
 
 // 3) AI routing logic against a mock native bridge
-const block = script.slice(script.indexOf('/* AI: keys live'), script.indexOf('let lit=0;'));
+const block = script.slice(script.indexOf('/* AI: keys live'), script.indexOf('/* ---------- Settings'));
 const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 
-function run(handler) {
+function run(handler, opts = {}) {
   const calls = [];
   const ctx = {
     atob: s => Buffer.from(s, 'base64').toString('binary'),
     escape: global.escape, decodeURIComponent, JSON, Error, Promise, console,
   };
   ctx.window = ctx;   // like a browser: window === global object
+  if (opts.brain) ctx.localStorage = { getItem: () => opts.brain };
   ctx.window.NovaNative = {
+    connectorList: () => JSON.stringify(opts.connected || []),
     call(id, provider, model, body) {
       const b = JSON.parse(body); calls.push({ provider, model, b });
       const [status, payload] = handler(provider, b);
@@ -28,7 +30,7 @@ function run(handler) {
     }
   };
   vm.createContext(ctx);
-  vm.runInContext(block + '\nthis.ask=ask;', ctx);
+  vm.runInContext(block + '\nloadConnected();this.ask=ask;', ctx);
   return { ask: ctx.ask, calls };
 }
 const groqOK = t => [200, { choices: [{ message: { content: t } }] }];
@@ -81,6 +83,31 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   const ctx2 = { atob, escape, decodeURIComponent, JSON, Error, Promise }; ctx2.window = ctx2;
   vm.createContext(ctx2); vm.runInContext(block + '\nthis.ask=ask;', ctx2);
   await assert.rejects(ctx2.ask([{ role: 'user', text: 'x' }]), /no-native/);
+
+  // connected ChatGPT chosen as brain -> goes first (OpenAI style)
+  t = run(p => p === 'openai' ? groqOK('[happy] from gpt') : [500, {}], { brain: 'openai', connected: ['openai'] });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[happy] from gpt');
+  assert.deepStrictEqual(t.calls.map(c => c.provider), ['openai']);
+  assert.strictEqual(t.calls[0].model, 'gpt-4o-mini');
+
+  // Claude connector: Anthropic body shape + image block, response parsing
+  t = run(p => p === 'anthropic' ? [200, { content: [{ type: 'text', text: '[wink] from claude' }] }] : [500, {}], { brain: 'anthropic', connected: ['anthropic'] });
+  out = await t.ask([{ role: 'user', text: 'look' }], img);
+  assert.strictEqual(out, '[wink] from claude');
+  assert.strictEqual(t.calls[0].b.system.startsWith('You are Nova'), true);
+  assert.strictEqual(t.calls[0].b.messages[0].content[0].type, 'image');
+
+  // connector fails -> falls back to built-in Groq
+  t = run(p => p === 'openai' ? [401, {}] : groqOK('[cool] fallback'), { brain: 'openai', connected: ['openai'] });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[cool] fallback');
+  assert.deepStrictEqual(t.calls.map(c => c.provider), ['openai', 'groq']);
+
+  // brain set to a connector that is NOT connected -> ignored (auto)
+  t = run(p => groqOK('[happy] auto'), { brain: 'openai', connected: [] });
+  await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.deepStrictEqual(t.calls.map(c => c.provider), ['groq']);
 
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

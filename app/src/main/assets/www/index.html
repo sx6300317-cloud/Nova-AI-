@@ -92,6 +92,21 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 #att .face{background-color:#fff;background-repeat:no-repeat;background-size:400% 400%;border-radius:50%;height:64px}
 #faces{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px}
 #drawer .item{display:flex;align-items:center;gap:18px}
+
+#prefs>*{flex:none}
+.sec{font:700 18px 'Baloo Da 2',sans-serif;margin-top:6px;display:flex;align-items:center;justify-content:space-between}
+#apkBox{border:2px dashed var(--soft);border-radius:18px;min-height:110px;padding:10px;display:flex;flex-direction:column;gap:8px;cursor:pointer;background:var(--card)}
+#apkBox .empty{margin:auto;text-align:center;color:var(--soft)}
+.apk{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:14px;padding:8px 10px;cursor:default}
+.apk div{flex:1;min-width:0;overflow-wrap:anywhere}.apk small{display:block;color:var(--soft)}
+.apk button{height:36px;font-size:14px}.apk .go{padding:0 14px}
+.conn{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:10px 12px;width:100%;text-align:left;height:auto}
+.conn .lg{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:18px}
+.conn div{flex:1;min-width:0}.conn small{display:block;color:var(--soft);line-height:1.3}
+.conn .st{flex:none;font-size:13px;color:var(--soft)}.conn.ok .st{color:var(--a);font-weight:600}
+#connForm{align-items:stretch;justify-content:center}
+#connForm input{height:48px;border:0;border-radius:14px;background:var(--card);padding:0 14px}
+#connForm .row{justify-content:stretch}#connForm .row button{flex:1}
 </style>
 </head>
 <body>
@@ -141,7 +156,25 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label>Voice<select id="voice"><option value="">Default</option></select></label>
 <label><input type="checkbox" id="speak" checked> Read replies aloud</label>
 <label><input type="checkbox" id="wake"> Start live mode when I say “Hey Nova” (while this page is open)</label>
+<h2 class="sec">AI brain</h2>
+<select id="brain" aria-label="AI brain"><option value="auto">Auto (Groq + Gemini)</option></select>
+
+<h2 class="sec">APKs <button class="ic" id="apkAdd" aria-label="Add APK">＋</button></h2>
+<div id="apkBox" role="button" tabindex="0" aria-label="Add an APK"></div>
+
+<h2 class="sec">Connectors</h2>
+<div id="conns"></div>
+
 <button class="close go">Done</button>
+</section>
+
+<section id="connForm" class="sheet" hidden>
+<h1 id="cfTitle" style="flex:0">Connect</h1>
+<p id="cfHelp"></p>
+<a id="cfLink" target="_blank" rel="noopener">Get a key ↗</a>
+<input id="cfKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste API key" aria-label="API key">
+<p id="cfMsg" aria-live="polite"></p>
+<div class="row"><button class="close">Cancel</button><button id="cfSave" class="go">Connect</button></div>
 </section>
 
 <script>
@@ -222,6 +255,16 @@ function frame(){
 /* AI: keys live only inside the Android app (native code). The page never sees them. */
 const SYS='You are Nova, a friendly AI assistant. Reply briefly and simply in the language the user uses. Do not use markdown. You cannot search the web or control the phone. Start every reply with one mood tag in square brackets that fits it, chosen from: happy, wink, angry, sad, cool, surprised, shy, bored, shocked, pout, laugh, curious, love, huff. Example: [happy] Hello!';
 const GROQ_TEXT='llama-3.3-70b-versatile',GROQ_VISION='meta-llama/llama-4-scout-17b-16e-instruct',GEMINI='gemini-2.5-flash';
+/* Extra connectors: the user pastes their own key; the app stores it encrypted (native). Page never sees it again. */
+const CONN={
+  openai:{name:'ChatGPT',sub:'OpenAI · GPT-4o mini',color:'#10a37f',model:'gpt-4o-mini',style:'oa',link:'https://platform.openai.com/api-keys',help:'Paste your OpenAI API key. (OpenAI does not let other apps sign in with a ChatGPT account, so an API key is how ChatGPT connects.)'},
+  anthropic:{name:'Claude',sub:'Anthropic · Claude Sonnet',color:'#d97757',model:'claude-sonnet-4-6',style:'an',link:'https://console.anthropic.com/settings/keys',help:'Paste your Anthropic API key. (Anthropic does not let other apps sign in with a Claude account, so an API key is how Claude connects.)'},
+  openrouter:{name:'OpenRouter',sub:'One key, hundreds of models',color:'#6467f2',model:'openrouter/auto',style:'oa',link:'https://openrouter.ai/keys',help:'Paste your OpenRouter API key.'}
+};
+let connected=[];
+function loadConnected(){try{connected=JSON.parse(window.NovaNative?NovaNative.connectorList():'[]')}catch(e){connected=[]}}
+function getBrain(){try{const b=localStorage.getItem('brain');return connected.includes(b)?b:'auto'}catch(e){return 'auto'}}
+
 const pending={};let callId=0;
 window.__novaDone=(id,status,b64)=>{
   const c=pending[id];if(!c)return;delete pending[id];
@@ -235,15 +278,26 @@ function native(provider,model,body){
     NovaNative.call(id,provider,model,JSON.stringify(body));
   });
 }
-async function viaGroq(messages,img){
+async function viaOpenAIStyle(provider,model,messages,img){
   const msgs=messages.map(m=>({role:m.role,content:m.content}));
   if(img){
     const last=msgs[msgs.length-1];
     last.content=[{type:'text',text:last.content},{type:'image_url',image_url:{url:img}}];
   }
-  const r=await native('groq',img?GROQ_VISION:GROQ_TEXT,{model:img?GROQ_VISION:GROQ_TEXT,max_tokens:1000,temperature:.7,messages:[{role:'system',content:SYS},...msgs]});
-  if(r.status!==200)throw Error('groq '+r.status);
+  const r=await native(provider,model,{model,max_tokens:1000,temperature:.7,messages:[{role:'system',content:SYS},...msgs]});
+  if(r.status!==200)throw Error(provider+' '+r.status);
   return JSON.parse(r.text).choices[0].message.content||'';
+}
+const viaGroq=(m,img)=>viaOpenAIStyle('groq',img?GROQ_VISION:GROQ_TEXT,m,img);
+async function viaAnthropic(messages,img){
+  const msgs=messages.map(m=>({role:m.role,content:m.content}));
+  if(img){
+    const last=msgs[msgs.length-1];
+    last.content=[{type:'image',source:{type:'base64',media_type:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}},{type:'text',text:last.content}];
+  }
+  const r=await native('anthropic',CONN.anthropic.model,{model:CONN.anthropic.model,max_tokens:1000,system:SYS,messages:msgs});
+  if(r.status!==200)throw Error('anthropic '+r.status);
+  return JSON.parse(r.text).content.map(c=>c.text||'').join('');
 }
 async function viaGemini(messages,img){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
@@ -253,17 +307,107 @@ async function viaGemini(messages,img){
   const parts=JSON.parse(r.text).candidates[0].content.parts;
   return parts.map(p=>p.text||'').join('');
 }
+function viaConn(id){
+  const c=CONN[id];
+  return c.style==='an'?viaAnthropic:(m,img)=>viaOpenAIStyle(id,c.model,m,img);
+}
 async function ask(history,img){
   const messages=history.slice(-10).map(m=>({role:m.role,content:(m.text||'Look at what I attached')+(m.note||'')}));
   while(messages[0].role!=='user')messages.shift();
-  /* Groq is the base brain for text; Gemini handles pictures. Each backs up the other. */
+  /* Groq is the base brain for text; Gemini handles pictures. Each backs up the other.
+     If the user picked a connector in Settings, it goes first. */
   const order=img?[viaGemini,viaGroq]:[viaGroq,viaGemini];
+  const brain=getBrain();
+  if(brain!=='auto'&&CONN[brain])order.unshift(viaConn(brain));
   let err;
   for(const f of order){
     try{const t=await f(messages,img);if(t&&t.trim())return t}catch(e){err=e;if(e.message==='no-native')break}
   }
   throw err||Error('empty');
 }
+
+/* ---------- Settings: AI brain, APKs, Connectors (Android app only) ---------- */
+function fillBrain(){
+  const sel=$('brain');if(!sel)return;
+  sel.length=1;
+  connected.filter(id=>CONN[id]).forEach(id=>sel.add(new Option(CONN[id].name,id)));
+  sel.value=getBrain();
+}
+function drawConns(){
+  const box=$('conns');if(!box)return;
+  box.innerHTML='';
+  const row=(logo,color,name,sub,ok,statusText,on)=>{
+    const b=document.createElement('button');b.className='conn'+(ok?' ok':'');
+    b.innerHTML='<span class="lg" style="background:'+color+'"></span><div><b></b><small></small></div><span class="st"></span>';
+    b.querySelector('.lg').textContent=logo;b.querySelector('b').textContent=name;
+    b.querySelector('small').textContent=sub;b.querySelector('.st').textContent=statusText;
+    if(on)b.onclick=on;else b.style.cursor='default';
+    box.append(b);
+  };
+  row('G','#f6851b','Groq','Built in · Llama 3.3',true,'✓ Built in');
+  row('✦','#4285f4','Gemini','Built in · Google AI Studio',true,'✓ Built in');
+  Object.entries(CONN).forEach(([id,c])=>{
+    const ok=connected.includes(id);
+    row(c.name[0],c.color,c.name,c.sub,ok,ok?'✓ Connected':'Connect',()=>openConn(id));
+  });
+}
+let connId=null;
+function openConn(id){
+  connId=id;const c=CONN[id],ok=connected.includes(id);
+  $('cfTitle').textContent=(ok?'Manage ':'Connect ')+c.name;
+  $('cfHelp').textContent=c.help+' It is stored encrypted on this phone.';
+  $('cfLink').href=c.link;$('cfKey').value='';$('cfMsg').textContent=ok?'Already connected. Paste a new key to replace it.':'';
+  $('cfSave').textContent=ok?'Replace key':'Connect';
+  let rm=$('cfRemove');
+  if(ok&&!rm){rm=document.createElement('button');rm.id='cfRemove';rm.textContent='Disconnect';rm.style.cssText='background:#e5484d;color:#fff';rm.onclick=()=>{NovaNative.connectorRemove(connId);afterConn()};$('cfSave').parentNode.prepend(rm)}
+  else if(!ok&&rm)rm.remove();
+  $('connForm').hidden=false;
+}
+function afterConn(){loadConnected();fillBrain();drawConns();$('connForm').hidden=true}
+$('cfSave').onclick=()=>{
+  const k=$('cfKey').value.trim();
+  if(k.length<10){$('cfMsg').textContent='That key looks too short.';return}
+  if(!window.NovaNative){$('cfMsg').textContent='Connectors work inside the Nova Android app.';return}
+  if(NovaNative.connectorSet(connId,k)!=='ok'){$('cfMsg').textContent='Could not save the key.';return}
+  $('cfKey').value='';
+  try{localStorage.setItem('brain',connId)}catch(e){}
+  afterConn();
+};
+$('brain').onchange=()=>{try{localStorage.setItem('brain',$('brain').value)}catch(e){}};
+
+let apks=[];
+const sizeMB=n=>(n/1048576).toFixed(1)+' MB';
+function loadApks(){try{apks=JSON.parse(window.NovaNative?NovaNative.apkList():'[]')}catch(e){apks=[]}drawApks()}
+function drawApks(note){
+  const box=$('apkBox');if(!box)return;
+  box.innerHTML='';
+  if(!apks.length){
+    const e=document.createElement('div');e.className='empty';
+    e.innerHTML='<div style="font-size:30px">📦</div>';
+    e.append(note||'Tap here to add an APK');box.append(e);
+  }
+  apks.forEach(a=>{
+    const d=document.createElement('div');d.className='apk';
+    const t=document.createElement('div');
+    const n=document.createElement('b');n.textContent=a.name||a.file;
+    const sm=document.createElement('small');sm.textContent=[a.pkg,sizeMB(a.size)].filter(Boolean).join(' · ');
+    t.append(n,sm);
+    const i=document.createElement('button');i.className='go';i.textContent='Install';
+    i.onclick=e=>{e.stopPropagation();NovaNative.apkInstall(a.file)};
+    const r=document.createElement('button');r.textContent='✕';r.setAttribute('aria-label','Remove');
+    r.onclick=e=>{e.stopPropagation();NovaNative.apkRemove(a.file);loadApks()};
+    d.append(t,i,r);box.append(d);
+  });
+  if(note&&apks.length){const m=document.createElement('small');m.textContent=note;box.append(m)}
+}
+window.__novaApk=msg=>{
+  apks=[];try{apks=JSON.parse(NovaNative.apkList())}catch(e){}
+  drawApks(msg==='notapk'?'That file is not a valid APK.':msg==='need-permission'?'Allow "Install unknown apps" for Nova, then tap Install again.':'');
+};
+function pickApk(e){e&&e.stopPropagation();if(window.NovaNative)NovaNative.apkPick();else drawApks('APKs work inside the Nova Android app.')}
+$('apkBox').onclick=pickApk;$('apkAdd').onclick=pickApk;
+$('apkBox').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')pickApk(e)};
+const _openPrefs=()=>{loadConnected();fillBrain();drawConns();loadApks()};
 
 let lit=0;
 setInterval(()=>{
@@ -431,12 +575,13 @@ $('sched').onclick=()=>{$('hist').textContent=timers.join(', ')||'No timers set.
 $('new').onclick=$('new2').onclick=()=>{if(chats[cur].length)cur=chats.push([])-1;setTab('chat');$('drawer').hidden=true};
 $('tChat').onclick=()=>setTab('chat');
 $('tTask').onclick=()=>setTab('task');
-$('gear').onclick=()=>{$('drawer').hidden=true;$('prefs').hidden=false};
-$('set').onclick=()=>$('prefs').hidden=false;
+$('gear').onclick=()=>{$('drawer').hidden=true;_openPrefs();$('prefs').hidden=false};
+$('set').onclick=()=>{_openPrefs();$('prefs').hidden=false};
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>{b.closest('.sheet').hidden=true;stopRec();resume()});
 if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{
   $('voice').length=1;speechSynthesis.getVoices().forEach(v=>$('voice').add(new Option(v.name,v.name)));
 };
+loadConnected();
 render();
 </script>
 </body>

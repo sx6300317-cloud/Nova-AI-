@@ -11,9 +11,11 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -35,6 +37,8 @@ public class NovaBridge {
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final String groqKey = Secrets.groq();
     private final String geminiKey = Secrets.gemini();
+    private final Vault vault;
+    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter");
 
     private SpeechRecognizer recognizer;
     private int sttGen = 0;
@@ -42,6 +46,7 @@ public class NovaBridge {
     NovaBridge(MainActivity act, WebView web) {
         this.act = act;
         this.web = web;
+        this.vault = new Vault(act);
     }
 
     // ------------------------------------------------------------------ AI calls
@@ -59,14 +64,23 @@ public class NovaBridge {
     private void doCall(String id, String provider, String model, String body) {
         URL url;
         String key;
-        boolean isGroq = "groq".equals(provider);
+        String style; // "bearer", "anthropic" or "gemini"
         try {
-            if (isGroq) {
+            if ("groq".equals(provider)) {
                 url = new URL("https://api.groq.com/openai/v1/chat/completions");
-                key = groqKey;
+                key = groqKey; style = "bearer";
+            } else if ("openai".equals(provider)) {
+                url = new URL("https://api.openai.com/v1/chat/completions");
+                key = vault.get("openai"); style = "bearer";
+            } else if ("openrouter".equals(provider)) {
+                url = new URL("https://openrouter.ai/api/v1/chat/completions");
+                key = vault.get("openrouter"); style = "bearer";
+            } else if ("anthropic".equals(provider)) {
+                url = new URL("https://api.anthropic.com/v1/messages");
+                key = vault.get("anthropic"); style = "anthropic";
             } else if ("gemini".equals(provider) && model != null && model.matches("[A-Za-z0-9.\\-]{1,60}")) {
                 url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
-                key = geminiKey;
+                key = geminiKey; style = "gemini";
             } else {
                 deliver(id, 400, "{}");
                 return;
@@ -83,8 +97,11 @@ public class NovaBridge {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
                 c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
-                if (isGroq) c.setRequestProperty("Authorization", "Bearer " + key);
-                else c.setRequestProperty("x-goog-api-key", key);
+                if ("bearer".equals(style)) c.setRequestProperty("Authorization", "Bearer " + key);
+                else if ("anthropic".equals(style)) {
+                    c.setRequestProperty("x-api-key", key);
+                    c.setRequestProperty("anthropic-version", "2023-06-01");
+                } else c.setRequestProperty("x-goog-api-key", key);
                 byte[] out = body.getBytes(StandardCharsets.UTF_8);
                 c.setFixedLengthStreamingMode(out.length);
                 OutputStream os = c.getOutputStream();
@@ -207,6 +224,142 @@ public class NovaBridge {
 
     private void stt(String type, String data) {
         runJs("window.__novaSTT&&window.__novaSTT('" + type + "'," + JSONObject.quote(data) + ")");
+    }
+
+    // ------------------------------------------------------------------ connectors (user-supplied keys)
+
+    @JavascriptInterface
+    public String connectorSet(String provider, String key) {
+        if (provider == null || key == null || !CONNECTORS.contains(provider)) return "bad";
+        key = key.trim();
+        if (key.length() < 10 || key.length() > 400) return "bad";
+        return vault.put(provider, key) ? "ok" : "fail";
+    }
+
+    @JavascriptInterface
+    public void connectorRemove(String provider) {
+        if (provider != null && CONNECTORS.contains(provider)) vault.remove(provider);
+    }
+
+    /** Names of connected providers only. Keys are never returned to the page. */
+    @JavascriptInterface
+    public String connectorList() {
+        JSONArray a = new JSONArray();
+        for (String p : CONNECTORS) if (vault.has(p)) a.put(p);
+        return a.toString();
+    }
+
+    // ------------------------------------------------------------------ APK library
+
+    private File apkDir() {
+        File d = new File(act.getFilesDir(), "apks");
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        return d;
+    }
+
+    private File apkFile(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9._\\-]{1,100}\\.apk")) return null;
+        File f = new File(apkDir(), name);
+        return f.isFile() ? f : null;
+    }
+
+    @JavascriptInterface
+    public void apkPick() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { act.pickApks(); }
+        });
+    }
+
+    @JavascriptInterface
+    public String apkList() {
+        JSONArray arr = new JSONArray();
+        File[] files = apkDir().listFiles();
+        if (files != null) {
+            java.util.Arrays.sort(files);
+            for (File f : files) {
+                if (!f.getName().endsWith(".apk")) continue;
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("file", f.getName());
+                    o.put("size", f.length());
+                    android.content.pm.PackageInfo info =
+                            act.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                    if (info != null) {
+                        o.put("pkg", info.packageName);
+                        info.applicationInfo.sourceDir = f.getAbsolutePath();
+                        info.applicationInfo.publicSourceDir = f.getAbsolutePath();
+                        o.put("name", String.valueOf(info.applicationInfo.loadLabel(act.getPackageManager())));
+                    }
+                    arr.put(o);
+                } catch (Exception ignored) { }
+            }
+        }
+        return arr.toString();
+    }
+
+    @JavascriptInterface
+    public void apkInstall(final String name) {
+        final File f = apkFile(name);
+        if (f == null) return;
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (!act.installApk(f)) runJs("window.__novaApk&&window.__novaApk('need-permission')");
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void apkRemove(String name) {
+        File f = apkFile(name);
+        if (f != null) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
+
+    /** Copy APKs the user picked into the app's private library (runs off the UI thread). */
+    void importApks(final java.util.List<android.net.Uri> uris) {
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                String result = "";
+                for (android.net.Uri u : uris) {
+                    File tmp = null;
+                    try {
+                        String display = null;
+                        android.database.Cursor c = act.getContentResolver().query(u, null, null, null, null);
+                        if (c != null) {
+                            try {
+                                int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                                if (i >= 0 && c.moveToFirst()) display = c.getString(i);
+                            } finally { c.close(); }
+                        }
+                        String base = (display == null ? "app" : display).replaceAll("(?i)\\.apk$", "")
+                                .replaceAll("[^A-Za-z0-9._\\-]", "_");
+                        if (base.isEmpty()) base = "app";
+                        if (base.length() > 80) base = base.substring(0, 80);
+                        tmp = new File(apkDir(), base + ".tmp");
+                        InputStream in = act.getContentResolver().openInputStream(u);
+                        if (in == null) throw new Exception("no stream");
+                        java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+                        try {
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        } finally { out.close(); in.close(); }
+                        if (act.getPackageManager().getPackageArchiveInfo(tmp.getAbsolutePath(), 0) == null)
+                            throw new Exception("not an apk");
+                        File dest = new File(apkDir(), base + ".apk");
+                        //noinspection ResultOfMethodCallIgnored
+                        dest.delete();
+                        if (!tmp.renameTo(dest)) throw new Exception("rename failed");
+                    } catch (Exception e) {
+                        result = "notapk";
+                        if (tmp != null) //noinspection ResultOfMethodCallIgnored
+                            tmp.delete();
+                    }
+                }
+                runJs("window.__novaApk&&window.__novaApk('" + result + "')");
+            }
+        });
     }
 
     // ------------------------------------------------------------------ plumbing

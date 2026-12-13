@@ -7,6 +7,13 @@ Nova is a chat + voice assistant. This repo turns `nova-ai.html` into an install
 - Voice typing, live voice mode, "Hey Nova", camera, photo/file attach, timers, call/YouTube commands all work.
 - The API keys are **not in the code, not in the web page, not in this repo**.
 
+## Settings: APKs and Connectors
+- **APKs**: Settings has a dashed empty box and a **＋** button. Tap either, pick `.apk` files, and they are kept inside Nova.
+  Tap **Install** on one to open Android's installer (the first time, Android asks you to allow "Install unknown apps" for Nova).
+- **Connectors**: Groq and Gemini are built in. **ChatGPT**, **Claude** and **OpenRouter** connect with your own API key
+  (OpenAI and Anthropic do not allow other apps to sign in with a ChatGPT/Claude account). The key is stored encrypted with the
+  Android Keystore and is never handed back to the web page. Pick which one answers first under **AI brain**.
+
 ## Get the APK (no Android Studio needed)
 
 1. Create a GitHub repository (GitHub does not allow spaces, so use `Claude-AI-repository`) and upload all these files.
