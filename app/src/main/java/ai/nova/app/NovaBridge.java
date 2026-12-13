@@ -38,7 +38,7 @@ public class NovaBridge {
     private final String groqKey = Secrets.groq();
     private final String geminiKey = Secrets.gemini();
     private final Vault vault;
-    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter");
+    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter", "groq", "gemini");
 
     private SpeechRecognizer recognizer;
     private int sttGen = 0;
@@ -68,7 +68,7 @@ public class NovaBridge {
         try {
             if ("groq".equals(provider)) {
                 url = new URL("https://api.groq.com/openai/v1/chat/completions");
-                key = groqKey; style = "bearer";
+                key = vault.has("groq") ? vault.get("groq") : groqKey; style = "bearer";
             } else if ("openai".equals(provider)) {
                 url = new URL("https://api.openai.com/v1/chat/completions");
                 key = vault.get("openai"); style = "bearer";
@@ -80,7 +80,7 @@ public class NovaBridge {
                 key = vault.get("anthropic"); style = "anthropic";
             } else if ("gemini".equals(provider) && model != null && model.matches("[A-Za-z0-9.\\-]{1,60}")) {
                 url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
-                key = geminiKey; style = "gemini";
+                key = vault.has("gemini") ? vault.get("gemini") : geminiKey; style = "gemini";
             } else {
                 deliver(id, 400, "{}");
                 return;
@@ -246,6 +246,15 @@ public class NovaBridge {
     public String connectorList() {
         JSONArray a = new JSONArray();
         for (String p : CONNECTORS) if (vault.has(p)) a.put(p);
+        return a.toString();
+    }
+
+    /** Providers whose key was baked in at build time (names only). */
+    @JavascriptInterface
+    public String builtinList() {
+        JSONArray a = new JSONArray();
+        if (!groqKey.isEmpty()) a.put("groq");
+        if (!geminiKey.isEmpty()) a.put("gemini");
         return a.toString();
     }
 

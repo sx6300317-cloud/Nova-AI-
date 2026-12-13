@@ -261,8 +261,12 @@ const CONN={
   anthropic:{name:'Claude',sub:'Anthropic · Claude Sonnet',color:'#d97757',model:'claude-sonnet-4-6',style:'an',link:'https://console.anthropic.com/settings/keys',help:'Paste your Anthropic API key. (Anthropic does not let other apps sign in with a Claude account, so an API key is how Claude connects.)'},
   openrouter:{name:'OpenRouter',sub:'One key, hundreds of models',color:'#6467f2',model:'openrouter/auto',style:'oa',link:'https://openrouter.ai/keys',help:'Paste your OpenRouter API key.'}
 };
-let connected=[];
-function loadConnected(){try{connected=JSON.parse(window.NovaNative?NovaNative.connectorList():'[]')}catch(e){connected=[]}}
+const KEYONLY={
+  groq:{name:'Groq',sub:'Llama 3.3 · fast text',color:'#f6851b',link:'https://console.groq.com/keys',help:'Paste your Groq API key.'},
+  gemini:{name:'Gemini',sub:'Google AI Studio · pictures',color:'#4285f4',link:'https://aistudio.google.com/apikey',help:'Paste your Google AI Studio API key.'}
+};
+let connected=[],builtin=[];
+function loadConnected(){try{connected=JSON.parse(window.NovaNative?NovaNative.connectorList():'[]')}catch(e){connected=[]}try{builtin=JSON.parse(window.NovaNative&&NovaNative.builtinList?NovaNative.builtinList():'[]')}catch(e){builtin=[]}}
 function getBrain(){try{const b=localStorage.getItem('brain');return connected.includes(b)?b:'auto'}catch(e){return 'auto'}}
 
 const pending={};let callId=0;
@@ -344,8 +348,10 @@ function drawConns(){
     if(on)b.onclick=on;else b.style.cursor='default';
     box.append(b);
   };
-  row('G','#f6851b','Groq','Built in · Llama 3.3',true,'✓ Built in');
-  row('✦','#4285f4','Gemini','Built in · Google AI Studio',true,'✓ Built in');
+  Object.entries(KEYONLY).forEach(([id,c])=>{
+    const mine=connected.includes(id),ok=mine||builtin.includes(id);
+    row(id==='gemini'?'✦':'G',c.color,c.name,c.sub,ok,mine?'✓ Connected':builtin.includes(id)?'✓ Built in':'Connect',()=>openConn(id));
+  });
   Object.entries(CONN).forEach(([id,c])=>{
     const ok=connected.includes(id);
     row(c.name[0],c.color,c.name,c.sub,ok,ok?'✓ Connected':'Connect',()=>openConn(id));
@@ -353,7 +359,7 @@ function drawConns(){
 }
 let connId=null;
 function openConn(id){
-  connId=id;const c=CONN[id],ok=connected.includes(id);
+  connId=id;const c=CONN[id]||KEYONLY[id],ok=connected.includes(id);
   $('cfTitle').textContent=(ok?'Manage ':'Connect ')+c.name;
   $('cfHelp').textContent=c.help+' It is stored encrypted on this phone.';
   $('cfLink').href=c.link;$('cfKey').value='';$('cfMsg').textContent=ok?'Already connected. Paste a new key to replace it.':'';
@@ -370,7 +376,7 @@ $('cfSave').onclick=()=>{
   if(!window.NovaNative){$('cfMsg').textContent='Connectors work inside the Nova Android app.';return}
   if(NovaNative.connectorSet(connId,k)!=='ok'){$('cfMsg').textContent='Could not save the key.';return}
   $('cfKey').value='';
-  try{localStorage.setItem('brain',connId)}catch(e){}
+  if(CONN[connId])try{localStorage.setItem('brain',connId)}catch(e){}
   afterConn();
 };
 $('brain').onchange=()=>{try{localStorage.setItem('brain',$('brain').value)}catch(e){}};
@@ -450,7 +456,7 @@ async function send(q){
   if(c)return reply(c.text,c.link);
   busy=true;const t=++turn;$('status').textContent='Thinking…';
   try{const a=await ask(chat,img);if(t===turn)reply(a,null,chat)}
-  catch(e){reply(e.message==='no-native'?'[shocked] AI replies work inside the Nova Android app. Time, timer, call and YouTube commands still work here.':'[shocked] I could not reach the AI right now. Please check your internet connection and try again.',null,chat)}
+  catch(e){reply(/\b401\b/.test(e.message)?'[sad] I need an API key first. Open Settings, then Connectors, and connect Groq or Gemini.':e.message==='no-native'?'[shocked] AI replies work inside the Nova Android app. Time, timer, call and YouTube commands still work here.':'[shocked] I could not reach the AI right now. Please check your internet connection and try again.',null,chat)}
   busy=false;
 }
 
