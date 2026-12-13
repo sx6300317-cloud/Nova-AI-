@@ -30,6 +30,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: ./gradlew --no-daemon assembleRelease
 
+      - name: List APK contents (diagnostic)
+        run: unzip -l app/build/outputs/apk/release/*.apk | grep -E 'assets|classes|AndroidManifest' || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: Nova-AI-apk
