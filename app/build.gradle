@@ -1,0 +1,81 @@
+plugins {
+    id 'com.android.application'
+}
+
+import java.security.MessageDigest
+
+// ---- Secrets: read from environment (GitHub Actions) or secrets.properties (local, git-ignored) ----
+def secretProps = new Properties()
+def secretFile = rootProject.file('secrets.properties')
+if (secretFile.exists()) {
+    secretFile.withInputStream { secretProps.load(it) }
+}
+def secret = { String name ->
+    (System.getenv(name) ?: secretProps.getProperty(name) ?: '').trim()
+}
+
+// Keys are XOR-scrambled with a SHA-256 mask at build time, so the APK contains no readable key string.
+// (Scrambling only stops casual extraction. See README: real protection = a server-side proxy.)
+def scramble = { String plain, String appId ->
+    if (plain.isEmpty()) return ''
+    byte[] mask = MessageDigest.getInstance('SHA-256').digest((appId + '#nova').getBytes('UTF-8'))
+    byte[] src = plain.getBytes('UTF-8')
+    byte[] out = new byte[src.length]
+    for (int i = 0; i < src.length; i++) out[i] = (byte) (src[i] ^ mask[i % mask.length])
+    return out.encodeBase64().toString()
+}
+
+def appIdValue = 'ai.nova.app'
+
+android {
+    namespace 'ai.nova.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId appIdValue
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+
+        buildConfigField 'String', 'GROQ_KEY', "\"${scramble(secret('GROQ_API_KEY'), appIdValue)}\""
+        buildConfigField 'String', 'GEMINI_KEY', "\"${scramble(secret('GEMINI_API_KEY'), appIdValue)}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            debuggable false
+            // Sideload-friendly: signed with the auto-generated debug keystore so it installs directly.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "Nova-AI-${variant.versionName}.apk"
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
+
+if (secret('GROQ_API_KEY').isEmpty() || secret('GEMINI_API_KEY').isEmpty()) {
+    logger.warn('WARNING: GROQ_API_KEY and/or GEMINI_API_KEY not set. The app will build but AI replies will be disabled.')
+}

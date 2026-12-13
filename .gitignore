@@ -1,0 +1,11 @@
+# Secrets never go into git
+secrets.properties
+local.properties
+*.jks
+*.keystore
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+captures/

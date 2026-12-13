@@ -1,0 +1,42 @@
+# Nova AI (Android app)
+
+Nova is a chat + voice assistant. This repo turns `nova-ai.html` into an installable Android app (APK).
+
+- **Groq** (llama-3.3-70b) is the base brain for text. **Gemini** (2.5 Flash) handles pictures and camera frames.
+  If one fails, the other answers.
+- Voice typing, live voice mode, "Hey Nova", camera, photo/file attach, timers, call/YouTube commands all work.
+- The API keys are **not in the code, not in the web page, not in this repo**.
+
+## Get the APK (no Android Studio needed)
+
+1. Create a GitHub repository (GitHub does not allow spaces, so use `Claude-AI-repository`) and upload all these files.
+2. Repo **Settings → Secrets and variables → Actions → New repository secret**. Add two secrets:
+   - `GROQ_API_KEY` = your Groq key
+   - `GEMINI_API_KEY` = your Google AI Studio key
+3. Open the **Actions** tab → **Build Nova AI APK** → **Run workflow**.
+4. When it is green, open the run and download **Nova-AI-apk** (contains `Nova-AI-1.0.apk`).
+5. Copy the APK to your phone and install it (allow "install unknown apps" once).
+
+### Local build instead
+Copy `secrets.properties.example` to `secrets.properties`, fill in both keys, then run `./gradlew assembleRelease`
+(needs JDK 17 + Android SDK 34). `secrets.properties` is git-ignored.
+
+## How the keys are kept out of sight
+- Keys live only in GitHub Secrets (or your local, git-ignored `secrets.properties`).
+- At build time they are scrambled into the app's native code. The web page calls `NovaNative.call(...)`
+  and Java adds the key to the request. The page's JavaScript never receives it.
+- The bridge only talks to `api.groq.com` and `generativelanguage.googleapis.com`.
+
+**Honest limit:** any key shipped inside an app can in theory be dug out by a determined person with tools.
+Scrambling stops casual looking, not an expert. For real protection put the keys on a small server (for example a
+Cloudflare Worker) and have the app call that. Also set a usage limit on both keys, and **replace the keys you pasted
+in chat** (create new ones in Groq Console / Google AI Studio and update the two GitHub secrets).
+
+## Known limits
+- "Screen" share in live mode is not supported by Android WebView (the camera works).
+- Timers fire only while the app is open. Chat history lives in memory (same as the original page).
+- Speech recognition uses the phone's Google speech service; the system may play a small beep between turns.
+- Re-installing a build signed on a different GitHub run may require uninstalling the old one first.
+
+## Tests
+`node tests/ai-logic.test.js` checks the page script and the Groq/Gemini routing with a mock bridge.

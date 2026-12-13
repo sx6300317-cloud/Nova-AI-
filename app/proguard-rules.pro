@@ -1,0 +1,1 @@
+-keepclassmembers class ai.nova.app.NovaBridge { @android.webkit.JavascriptInterface <methods>; }
