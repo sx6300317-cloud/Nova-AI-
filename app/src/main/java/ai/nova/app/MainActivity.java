@@ -15,21 +15,21 @@ import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.core.content.FileProvider;
-import androidx.webkit.WebViewAssetLoader;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidx.net";
-    private static final String START_URL = "https://" + HOST + "/assets/www/index.html";
 
     private static final int RC_STARTUP = 1;
     private static final int RC_WEB = 2;
@@ -51,10 +51,6 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         setContentView(web);
 
-        final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                .build();
-
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -66,11 +62,6 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(bridge, "NovaNative");
 
         web.setWebViewClient(new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                return loader.shouldInterceptRequest(r.getUrl());
-            }
-
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -96,8 +87,24 @@ public class MainActivity extends Activity {
             }
         });
 
-        web.loadUrl(START_URL);
+        loadApp();
         askStartupPermissions();
+    }
+
+    /** Reads the bundled page and loads it under a secure https origin (needed for camera/mic). */
+    private void loadApp() {
+        try {
+            InputStream in = getAssets().open("www/index.html");
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[16384];
+            int n;
+            while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
+            in.close();
+            web.loadDataWithBaseURL("https://" + HOST + "/", new String(buf.toByteArray(), StandardCharsets.UTF_8),
+                    "text/html", "UTF-8", null);
+        } catch (Exception e) {
+            web.loadData("<h3>Nova could not start</h3><p>" + e.getClass().getSimpleName() + "</p>", "text/html", "UTF-8");
+        }
     }
 
     // ------------------------------------------------------------------ permissions
