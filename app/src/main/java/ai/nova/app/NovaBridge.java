@@ -79,8 +79,11 @@ public class NovaBridge {
                 url = new URL("https://api.anthropic.com/v1/messages");
                 key = vault.get("anthropic"); style = "anthropic";
             } else if ("gemini".equals(provider) && model != null && model.matches("[A-Za-z0-9.\\-]{1,60}")) {
-                url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
                 key = vault.has("gemini") ? vault.get("gemini") : geminiKey; style = "gemini";
+                // Keys starting with "AQ." are Google Cloud / Vertex AI express keys; they use a different endpoint.
+                url = key.startsWith("AQ.")
+                        ? new URL("https://aiplatform.googleapis.com/v1/publishers/google/models/" + model + ":generateContent")
+                        : new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
             } else {
                 deliver(id, 400, "{}");
                 return;

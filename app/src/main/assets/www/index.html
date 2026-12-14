@@ -429,14 +429,31 @@ function openConn(id){
   $('connForm').hidden=false;
 }
 function afterConn(){loadConnected();fillBrain();drawConns();$('connForm').hidden=true}
-$('cfSave').onclick=()=>{
-  const k=$('cfKey').value.trim();
+async function testKey(id){
+  try{
+    const c=CONN[id];
+    if(id==='gemini')return await native('gemini',GEMINI,{contents:[{role:'user',parts:[{text:'hi'}]}],generationConfig:{maxOutputTokens:5,thinkingConfig:{thinkingBudget:0}}});
+    if(id==='anthropic')return await native('anthropic',c.model,{model:c.model,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    const m=id==='groq'?GROQ_TEXT:c.model;
+    return await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+  }catch(e){return{status:0,text:'{}'}}
+}
+$('cfSave').onclick=async()=>{
+  const k=$('cfKey').value.trim().replace(/^["']|["']$/g,'');
   if(k.length<10){$('cfMsg').textContent='That key looks too short.';return}
   if(!window.NovaNative){$('cfMsg').textContent='Connectors work inside the Nova Android app.';return}
   if(NovaNative.connectorSet(connId,k)!=='ok'){$('cfMsg').textContent='Could not save the key.';return}
-  $('cfKey').value='';
-  if(CONN[connId])try{localStorage.setItem('brain',connId)}catch(e){}
-  afterConn();
+  $('cfKey').value='';$('cfSave').disabled=true;$('cfMsg').textContent='Testing the key…';
+  const id=connId,r=await testKey(id);
+  $('cfSave').disabled=false;
+  if(r.status===200){
+    if(CONN[id])try{localStorage.setItem('brain',id)}catch(e){}
+    afterConn();return;
+  }
+  if(r.status===0){$('cfMsg').textContent='Saved, but I could not reach the internet to test it. Check your connection.';loadConnected();fillBrain();drawConns();return}
+  let detail='';try{const j=JSON.parse(r.text);detail=String((j.error&&(j.error.message||j.error))||'').slice(0,160)}catch(e){}
+  NovaNative.connectorRemove(id);loadConnected();fillBrain();drawConns();
+  $('cfMsg').textContent='✗ '+nameOf(id)+' rejected this key (code '+r.status+')'+(detail?': '+detail:'')+'. Check that you pasted the right key into the right box.';
 };
 $('brain').onchange=()=>{try{localStorage.setItem('brain',$('brain').value)}catch(e){}};
 
