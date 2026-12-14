@@ -113,6 +113,12 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 .m .acts button.on{color:var(--a)}
 .m .acts svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .m .acts .dn svg{transform:rotate(180deg)}
+.faceRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.faceRow .face{width:64px;height:64px}
+.faceRow button{height:40px;padding:0 14px}
+#voiceNote{display:block;color:var(--soft);line-height:1.3}
+#voiceNote:empty{display:none}
+#prefs label input[type=range]{display:block;width:100%;margin-top:6px}
 </style>
 </head>
 <body>
@@ -160,8 +166,18 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h1 style="flex:0">Settings</h1>
 <label>Language<select id="lang"><option value="en-US">English</option><option value="bn-BD">Bengali</option></select></label>
 <label>Voice<select id="voice"><option value="">Default</option></select></label>
+<label>Voice style<select id="vstyle"><option value="natural">Natural</option><option value="deep">Deep</option><option value="soft">Soft</option><option value="bright">Bright</option><option value="child">Child-like</option><option value="fast">Fast</option><option value="slow">Slow</option></select></label>
+<label>Speed <input type="range" id="vrate" min="0.5" max="1.6" step="0.05" value="1"></label>
+<label>Pitch <input type="range" id="vpitch" min="0.5" max="1.6" step="0.05" value="1"></label>
+<label>Volume <input type="range" id="vvol" min="0.2" max="1" step="0.05" value="1"></label>
+<small id="voiceNote"></small>
+<button id="voiceTest" type="button">🔊 Test voice</button>
 <label><input type="checkbox" id="speak" checked> Read replies aloud</label>
 <label><input type="checkbox" id="wake"> Start live mode when I say “Hey Nova” (while this page is open)</label>
+<h2 class="sec">Character</h2>
+<div class="faceRow"><span class="face main" id="facePrev" aria-hidden="true"></span><button id="faceChange" type="button">Change image</button><button id="faceReset" type="button">Reset</button></div>
+<input id="faceFile" type="file" accept="image/*" hidden>
+
 <h2 class="sec">AI brain</h2>
 <select id="brain" aria-label="AI brain"><option value="auto">Auto (Groq + Gemini)</option></select>
 
@@ -178,6 +194,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h1 id="cfTitle" style="flex:0">Connect</h1>
 <p id="cfHelp"></p>
 <a id="cfLink" target="_blank" rel="noopener">Get a key ↗</a>
+<input id="cfUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Address, e.g. https://api.deepseek.com/v1" aria-label="Service address" hidden>
+<input id="cfModel" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Model name, e.g. deepseek-chat" aria-label="Model name" hidden>
 <input id="cfKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste API key" aria-label="API key">
 <p id="cfMsg" aria-live="polite"></p>
 <div class="row"><button class="close">Cancel</button><button id="cfSave" class="go">Connect</button></div>
@@ -202,7 +220,7 @@ window.__novaSTT=(type,data)=>{
   else if(type==='end'){curSR=null;r.onend&&r.onend()}
 };
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition||(window.NovaNative&&NativeSR);
-let files=[],tab='chat',tasks=[],timers=[],chats=[[]],cur=0,photo=null,rec=null,mode='',stream=null,muted=false,busy=false,turn=0;
+let files=[],tab='chat',tasks=[],timers=[],chats=[[]],cur=0,photo=null,rec=null,mode='',stream=null,muted=false,busy=false,turn=0,pendingN=0,chain=Promise.resolve();
 
 /* sprite cells, left to right, top to bottom */
 const MOODS={happy:0,wink:1,angry:2,sad:3,cool:4,surprised:5,shy:6,bored:7,shocked:8,pout:9,laugh:10,curious:11,sleepy:12,love:13,thinking:14,huff:15};
@@ -241,12 +259,11 @@ function actions(text){
   mk('copy','Copy',b=>{copyText(text);b.innerHTML=svg('ok');setTimeout(()=>b.innerHTML=svg('copy'),1500)});
   const up=mk('up','Good reply',()=>{up.classList.toggle('on');down.classList.remove('on')});
   const down=mk('up','Bad reply',()=>{down.classList.toggle('on');up.classList.remove('on')},'dn');
-  mk('say','Read aloud',()=>{
+  mk('say','Read aloud',b=>{
     if(!window.speechSynthesis)return;
-    if(speechSynthesis.speaking){speechSynthesis.cancel();return}
-    stopRec();const u=new SpeechSynthesisUtterance(text);u.lang=$('lang').value;
-    const v=speechSynthesis.getVoices().find(v=>v.name===$('voice').value);if(v)u.voice=v;
-    u.onend=u.onerror=resume;speechSynthesis.speak(u);
+    if(speechSynthesis.speaking){speechSynthesis.cancel();b.classList.remove('on');return}
+    stopRec();b.classList.add('on');
+    speakText(text,()=>{b.classList.remove('on');resume()});
   });
   mk('share','Share',()=>{if(window.NovaNative&&NovaNative.share)NovaNative.share(text);else copyText(text)});
   return bar;
@@ -295,14 +312,41 @@ const GROQ_TEXT='llama-3.3-70b-versatile',GROQ_VISION='meta-llama/llama-4-scout-
 const CONN={
   openai:{name:'ChatGPT',sub:'OpenAI · GPT-4o mini',color:'#10a37f',model:'gpt-4o-mini',style:'oa',link:'https://platform.openai.com/api-keys',help:'Paste your OpenAI API key. (OpenAI does not let other apps sign in with a ChatGPT account, so an API key is how ChatGPT connects.)'},
   anthropic:{name:'Claude',sub:'Anthropic · Claude Sonnet',color:'#d97757',model:'claude-sonnet-4-6',style:'an',link:'https://console.anthropic.com/settings/keys',help:'Paste your Anthropic API key. (Anthropic does not let other apps sign in with a Claude account, so an API key is how Claude connects.)'},
-  openrouter:{name:'OpenRouter',sub:'One key, hundreds of models',color:'#6467f2',model:'openrouter/auto',style:'oa',link:'https://openrouter.ai/keys',help:'Paste your OpenRouter API key.'}
+  openrouter:{name:'OpenRouter',sub:'Free models with one key',color:'#6467f2',model:'meta-llama/llama-3.3-70b-instruct:free',style:'oa',link:'https://openrouter.ai/keys',help:'Paste your OpenRouter API key.'},
+  cerebras:{name:'Cerebras',sub:'Free · very fast',color:'#f15a29',compat:true,style:'oa',url:'https://api.cerebras.ai/v1',model:'gpt-oss-120b',link:'https://cloud.cerebras.ai/platform',help:'Free key from Cerebras Cloud.'},
+  mistral:{name:'Mistral',sub:'Free tier · Mistral Small',color:'#fa5310',compat:true,style:'oa',url:'https://api.mistral.ai/v1',model:'mistral-small-latest',link:'https://console.mistral.ai/api-keys',help:'Free "Experiment" key from Mistral La Plateforme.'},
+  github:{name:'GitHub Models',sub:'Free · GPT, Llama, DeepSeek',color:'#24292f',compat:true,style:'oa',url:'https://models.github.ai/inference',model:'openai/gpt-4.1-mini',link:'https://github.com/settings/personal-access-tokens/new',help:'Make a GitHub token that has the "Models" read permission and paste it here.'},
+  nvidia:{name:'NVIDIA NIM',sub:'Free credits · Llama, Nemotron',color:'#76b900',compat:true,style:'oa',url:'https://integrate.api.nvidia.com/v1',model:'meta/llama-3.3-70b-instruct',link:'https://build.nvidia.com/settings/api-keys',help:'Free key from build.nvidia.com.'},
+  huggingface:{name:'Hugging Face',sub:'Free monthly credits · open models',color:'#ffb000',compat:true,style:'oa',url:'https://router.huggingface.co/v1',model:'meta-llama/Llama-3.3-70B-Instruct',link:'https://huggingface.co/settings/tokens',help:'Make a token that can call Inference Providers and paste it here.'},
+  custom:{name:'Custom AI',sub:'Any other AI service (DeepSeek, Together...)',color:'#6b7280',model:'',compat:true,style:'oa',url:'',link:'',help:'Works with any service that speaks the OpenAI format. Type its address (ending in /v1), a model name, and your key for it.'}
 };
+/* Guess which service a key belongs to from its prefix, so a key pasted in the wrong box still lands in the right place. */
+function detectProvider(k){
+  if(/^gsk_/.test(k))return 'groq';
+  if(/^csk-/.test(k))return 'cerebras';
+  if(/^nvapi-/.test(k))return 'nvidia';
+  if(/^hf_/.test(k))return 'huggingface';
+  if(/^(ghp_|gho_|ghu_|github_pat_)/.test(k))return 'github';
+  if(/^sk-ant-/.test(k))return 'anthropic';
+  if(/^sk-or-/.test(k))return 'openrouter';
+  if(/^(AIza|AQ\.)/.test(k))return 'gemini';
+  if(/^sk-(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}$/.test(k))return 'openai';
+  return '';
+}
+/* Remove what copy/paste often adds: spaces, line breaks, quotes, "Bearer ", "GROQ_API_KEY=" */
+function cleanKey(k){
+  k=String(k||'').trim().replace(/^[A-Za-z_]*(API_?KEY|KEY|TOKEN)\s*[=:]\s*/i,'').replace(/^Bearer\s+/i,'');
+  return k.replace(/^["'`]+|["'`]+$/g,'').replace(/\s+/g,'');
+}
 const KEYONLY={
   groq:{name:'Groq',sub:'Llama 3.3 · fast text',color:'#f6851b',link:'https://console.groq.com/keys',help:'Paste your Groq API key.'},
   gemini:{name:'Gemini',sub:'Google AI Studio · pictures',color:'#4285f4',link:'https://aistudio.google.com/apikey',help:'Paste your Google AI Studio API key.'}
 };
-let connected=[],builtin=[];
-function loadConnected(){try{connected=JSON.parse(window.NovaNative?NovaNative.connectorList():'[]')}catch(e){connected=[]}try{builtin=JSON.parse(window.NovaNative&&NovaNative.builtinList?NovaNative.builtinList():'[]')}catch(e){builtin=[]}}
+let connected=[],builtin=[],compat={};
+const isCompat=id=>!!(CONN[id]&&CONN[id].compat);
+const modelOf=id=>isCompat(id)?((compat[id]&&compat[id].model)||CONN[id].model||''):(CONN[id]||{}).model;
+function loadConnected(){try{compat=JSON.parse(window.NovaNative&&NovaNative.compatInfo?NovaNative.compatInfo():'{}')}catch(e){compat={}}
+  try{connected=JSON.parse(window.NovaNative?NovaNative.connectorList():'[]')}catch(e){connected=[]}try{builtin=JSON.parse(window.NovaNative&&NovaNative.builtinList?NovaNative.builtinList():'[]')}catch(e){builtin=[]}}
 function getBrain(){try{const b=localStorage.getItem('brain');return connected.includes(b)?b:'auto'}catch(e){return 'auto'}}
 
 const pending={};let callId=0;
@@ -343,35 +387,77 @@ async function viaAnthropic(messages,img){
   if(r.status!==200)throw fail('anthropic',r);
   return JSON.parse(r.text).content.map(c=>c.text||'').join('');
 }
+/* Google retires and limits Gemini models often (gemini-2.5-flash now answers 404 for many keys).
+   So try the models that are free today, remember the one that works, and ask Google for its list if none do. */
+const GEM_STATIC=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.6-flash','gemini-3.8-flash','gemini-2.5-flash','gemini-2.5-flash-lite'];
+const gemMissing=r=>r.status===404||(r.status===400&&/model|not found|not supported|unavailable/i.test(r.text));
+async function geminiRun(body){
+  const tried=new Set();let last=null;
+  let saved='';try{saved=localStorage.getItem('geminiModel')||''}catch(e){}
+  const go=async list=>{
+    for(const m of list){
+      if(!m||tried.has(m))continue;
+      tried.add(m);
+      const r=await native('gemini',m,body);r.model=m;last=r;
+      if(r.status===200){try{localStorage.setItem('geminiModel',m)}catch(e){}return r}
+      if(!(gemMissing(r)||r.status===429))return r;   /* key problem, network or server error: other models will not help */
+    }
+    return null;
+  };
+  let r=await go([saved,...GEM_STATIC]);
+  if(r)return r;
+  const lr=await native('geminilist','',{});
+  let found=[];
+  if(lr.status===200){
+    try{
+      found=JSON.parse(lr.text).models
+        .filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/^models\/gemini-[\d.]+-flash(-lite)?$/.test(m.name))
+        .map(m=>m.name.slice(7))
+        .sort((x,y)=>(/lite/.test(y)-/lite/.test(x))||parseFloat(y.slice(7))-parseFloat(x.slice(7)));
+    }catch(e){}
+  }
+  r=await go(found.slice(0,4));
+  return r||last||{status:404,text:'{}'};
+}
 async function viaGemini(messages,img){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   if(img)contents[contents.length-1].parts.unshift({inlineData:{mimeType:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}});
-  const r=await native('gemini',GEMINI,{systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:1000,temperature:.7,thinkingConfig:{thinkingBudget:0}}});
+  const r=await geminiRun({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:2048,temperature:.7}});
   if(r.status!==200)throw fail('gemini',r);
-  const parts=JSON.parse(r.text).candidates[0].content.parts;
-  return parts.map(p=>p.text||'').join('');
+  const cand=JSON.parse(r.text).candidates;
+  const parts=(cand&&cand[0]&&cand[0].content&&cand[0].content.parts)||[];
+  return parts.filter(p=>!p.thought).map(p=>p.text||'').join('');
 }
 function viaConn(id){
   const c=CONN[id];
-  return c.style==='an'?viaAnthropic:(m,img)=>viaOpenAIStyle(id,c.model,m,img);
+  return c.style==='an'?viaAnthropic:(m,img)=>viaOpenAIStyle(id,modelOf(id),m,img);
 }
 async function ask(history,img){
   const messages=history.slice(-10).map(m=>({role:m.role,content:(m.text||'Look at what I attached')+(m.note||'')}));
   while(messages[0].role!=='user')messages.shift();
   /* Groq is the base brain for text; Gemini handles pictures. Each backs up the other.
-     If the user picked a connector in Settings, it goes first. */
-  const order=img?[viaGemini,viaGroq]:[viaGroq,viaGemini];
+     If the user picked a connector in Settings, it goes first. Every other connected AI is a last backup. */
+  const order=img?[['gemini',viaGemini],['groq',viaGroq]]:[['groq',viaGroq],['gemini',viaGemini]];
   const brain=getBrain();
-  if(brain!=='auto'&&CONN[brain])order.unshift(viaConn(brain));
+  if(brain!=='auto'&&CONN[brain])order.unshift([brain,viaConn(brain)]);
+  connected.filter(id=>CONN[id]&&id!==brain).forEach(id=>order.push([id,viaConn(id)]));
   const fails=[];
-  for(const f of order){
-    try{const t=await f(messages,img);if(t&&t.trim())return t}
-    catch(e){if(e.message==='no-native')throw e;fails.push(e)}
+  for(const [id,f] of order){
+    try{
+      const t=await f(messages,img);
+      if(t&&t.trim())return t;
+      fails.push(Object.assign(Error(id+' empty'),{provider:id,status:200,detail:''}));
+    }catch(e){
+      if(e.message==='no-native')throw e;
+      if(!e.provider)e.provider=id;
+      fails.push(e);
+    }
   }
   const e=Error(fails.map(f=>f.message).join(' | ')||'empty');e.fails=fails;throw e;
 }
 function nameOf(id){return (CONN[id]||KEYONLY[id]||{name:id}).name}
 function why(f){
+  if(f.status===200)return 'sent an empty reply';
   if(f.status===0)return 'no internet connection (or blocked)';
   if(f.status===401&&!f.detail)return 'no key saved';
   if(f.status===401||f.status===403)return 'key rejected';
@@ -421,7 +507,11 @@ function openConn(id){
   connId=id;const c=CONN[id]||KEYONLY[id],ok=connected.includes(id);
   $('cfTitle').textContent=(ok?'Manage ':'Connect ')+c.name;
   $('cfHelp').textContent=c.help+' It is stored encrypted on this phone.';
-  $('cfLink').href=c.link;$('cfKey').value='';$('cfMsg').textContent=ok?'Already connected. Paste a new key to replace it.':'';
+  const comp=isCompat(id);
+  $('cfLink').hidden=!c.link;if(c.link)$('cfLink').href=c.link;
+  $('cfUrl').hidden=$('cfModel').hidden=!comp;
+  $('cfUrl').value=comp?((compat[id]&&compat[id].url)||c.url||''):'';$('cfModel').value=comp?modelOf(id):'';
+  $('cfKey').value='';$('cfMsg').textContent=ok?'Already connected. Paste a new key to replace it.':'';
   $('cfSave').textContent=ok?'Replace key':'Connect';
   let rm=$('cfRemove');
   if(ok&&!rm){rm=document.createElement('button');rm.id='cfRemove';rm.textContent='Disconnect';rm.style.cssText='background:#e5484d;color:#fff';rm.onclick=()=>{NovaNative.connectorRemove(connId);afterConn()};$('cfSave').parentNode.prepend(rm)}
@@ -432,28 +522,40 @@ function afterConn(){loadConnected();fillBrain();drawConns();$('connForm').hidde
 async function testKey(id){
   try{
     const c=CONN[id];
-    if(id==='gemini')return await native('gemini',GEMINI,{contents:[{role:'user',parts:[{text:'hi'}]}],generationConfig:{maxOutputTokens:5,thinkingConfig:{thinkingBudget:0}}});
+    if(id==='gemini')return await geminiRun({contents:[{role:'user',parts:[{text:'hi'}]}],generationConfig:{maxOutputTokens:64}});
     if(id==='anthropic')return await native('anthropic',c.model,{model:c.model,max_tokens:5,messages:[{role:'user',content:'hi'}]});
-    const m=id==='groq'?GROQ_TEXT:c.model;
+    const m=id==='groq'?GROQ_TEXT:modelOf(id);
     return await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
   }catch(e){return{status:0,text:'{}'}}
 }
 $('cfSave').onclick=async()=>{
-  const k=$('cfKey').value.trim().replace(/^["']|["']$/g,'');
-  if(k.length<10){$('cfMsg').textContent='That key looks too short.';return}
-  if(!window.NovaNative){$('cfMsg').textContent='Connectors work inside the Nova Android app.';return}
-  if(NovaNative.connectorSet(connId,k)!=='ok'){$('cfMsg').textContent='Could not save the key.';return}
-  $('cfKey').value='';$('cfSave').disabled=true;$('cfMsg').textContent='Testing the key…';
-  const id=connId,r=await testKey(id);
+  const msg=t=>{$('cfMsg').textContent=t};
+  if(!window.NovaNative){msg('Connectors work inside the Nova Android app.');return}
+  const k=cleanKey($('cfKey').value);
+  if(k.length<8){msg('That key looks too short.');return}
+  let id=connId,note='',switched=false;
+  const det=id==='custom'?'':detectProvider(k);
+  if(det&&det!==id){note='That looks like a '+nameOf(det)+' key, so I connected it to '+nameOf(det)+'. ';id=connId=det;switched=true;$('cfTitle').textContent='Connect '+nameOf(id)}
+  let payload=k;
+  if(isCompat(id)){
+    const u=((switched?'':$('cfUrl').value.trim())||CONN[id].url||'').replace(/\s+/g,''),m=(switched?'':$('cfModel').value.trim())||CONN[id].model||'';
+    if(!/^https:\/\/\S+$/i.test(u)){msg('The service address must start with https://');return}
+    if(!m){msg('Type the model name this service uses.');return}
+    payload=JSON.stringify({u,m,k});
+  }else if(k.length<10){msg('That key looks too short.');return}
+  if(NovaNative.connectorSet(id,payload)!=='ok'){msg('Could not save the key.');return}
+  $('cfKey').value='';$('cfSave').disabled=true;msg(note+'Testing the key…');
+  loadConnected();
+  const r=await testKey(id);
   $('cfSave').disabled=false;
   if(r.status===200){
     if(CONN[id])try{localStorage.setItem('brain',id)}catch(e){}
     afterConn();return;
   }
-  if(r.status===0){$('cfMsg').textContent='Saved, but I could not reach the internet to test it. Check your connection.';loadConnected();fillBrain();drawConns();return}
+  if(r.status===0){msg(note+'Saved, but I could not reach the internet to test it. Check your connection.');loadConnected();fillBrain();drawConns();return}
   let detail='';try{const j=JSON.parse(r.text);detail=String((j.error&&(j.error.message||j.error))||'').slice(0,160)}catch(e){}
   NovaNative.connectorRemove(id);loadConnected();fillBrain();drawConns();
-  $('cfMsg').textContent='✗ '+nameOf(id)+' rejected this key (code '+r.status+')'+(detail?': '+detail:'')+'. Check that you pasted the right key into the right box.';
+  msg(note+'✗ '+nameOf(id)+' rejected this key (code '+r.status+')'+(detail?': '+detail:'')+'. The key may be mistyped, expired or deleted. Make a new one, copy it with the copy button, and paste it here.'+(isCompat(id)?' Also check the service address and model name.':' If this key is from a different AI service, connect it under “Custom AI”.'));
 };
 $('brain').onchange=()=>{try{localStorage.setItem('brain',$('brain').value)}catch(e){}};
 
@@ -514,38 +616,47 @@ function reply(text,link,chat=chats[cur]){
 
 async function send(q){
   q=(q??$('txt').value).trim();
-  if((!q&&!files.length)||busy)return;
+  if(!q&&!files.length)return;
   if(tab==='task'&&$('live').hidden&&!files.length){if(q){tasks.push({text:q});$('txt').value='';typing();render()}return}
   if(tab==='task')setTab('chat');
   const chat=chats[cur],list=files.splice(0);chips();
+  $('txt').value='';typing();
   const pic=list.find(f=>f.type.startsWith('image/'));
-  busy=true;
-  photo=pic?await shrink(pic):null;
-  const note=await describe(list),img=photo||frame();
-  busy=false;
+  pendingN++;busy=true;
+  const done=()=>{if(--pendingN<=0){pendingN=0;busy=false}};
+  let ph=null,note='',img=null;
+  try{ph=pic?await shrink(pic):null;note=await describe(list);img=ph||frame()}catch(e){}
   if(!chat.length)$('chat').innerHTML='';
-  const others=list.filter(f=>f!==pic||!photo);
-  chat.push({role:'user',text:q,img:photo,files:others,note});
-  attach(add('user',q,photo),others);
-  photo=null;$('txt').value='';typing();
+  const others=list.filter(f=>f!==pic||!ph);
+  chat.push({role:'user',text:q,img:ph,files:others,note});
+  attach(add('user',q,ph),others);
   const c=command(q);
-  if(c)return reply(c.text,c.link);
-  busy=true;const t=++turn;$('status').textContent='Thinking…';
-  try{const a=await ask(chat,img);if(t===turn)reply(a,null,chat)}
-  catch(e){reply(explain(e),null,chat)}
-  busy=false;
+  if(c){done();return reply(c.text,c.link)}
+  /* Messages sent while Nova is still answering wait in line, so you can keep typing. */
+  chain=chain.then(async()=>{
+    const t=++turn;$('status').textContent='Thinking…';
+    try{const a=await ask(chat,img);if(t===turn)reply(a,null,chat)}
+    catch(e){reply(explain(e),null,chat)}
+  }).then(done,done);
 }
 
 function say(text){
   $('cap').textContent=text;
   if(!window.speechSynthesis||!$('speak').checked){resume();return}
   speechSynthesis.cancel();stopRec();
+  $('status').textContent='Speaking…';
+  speakText(text,resume);
+}
+/* Voice styles change pitch and speed, so there are always several voices to pick from, even if the phone has only one. */
+const VSTYLES={natural:[1,1],deep:[.6,.92],soft:[1.1,.85],bright:[1.35,1.05],child:[1.7,1.1],fast:[1,1.35],slow:[1,.75]};
+function speakText(text,done){
   const u=new SpeechSynthesisUtterance(text);
   u.lang=$('lang').value;
   const v=speechSynthesis.getVoices().find(v=>v.name===$('voice').value);
-  if(v)u.voice=v;
-  u.onend=u.onerror=resume;
-  $('status').textContent='Speaking…';
+  if(v){u.voice=v;u.lang=v.lang}
+  const st=VSTYLES[$('vstyle').value]||VSTYLES.natural,cl=(x,a,b)=>Math.min(b,Math.max(a,x));
+  u.pitch=cl(st[0]*(+$('vpitch').value||1),0.1,2);u.rate=cl(st[1]*(+$('vrate').value||1),0.3,3);u.volume=cl(+$('vvol').value||1,0,1);
+  u.onend=u.onerror=done;
   speechSynthesis.speak(u);
 }
 
@@ -660,9 +771,64 @@ $('tTask').onclick=()=>setTab('task');
 $('gear').onclick=()=>{$('drawer').hidden=true;_openPrefs();$('prefs').hidden=false};
 $('set').onclick=()=>{_openPrefs();$('prefs').hidden=false};
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>{b.closest('.sheet').hidden=true;stopRec();resume()});
-if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>{
-  $('voice').length=1;speechSynthesis.getVoices().forEach(v=>$('voice').add(new Option(v.name,v.name)));
+/* ---------- Saved preferences, voices, character image ---------- */
+const getPref=(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}};
+const setPref=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+function fillVoices(){
+  const sel=$('voice');if(!sel||!window.speechSynthesis)return;
+  const lang=($('lang').value||'en-US').slice(0,2).toLowerCase();
+  const all=speechSynthesis.getVoices();
+  const mine=all.filter(v=>v.lang.toLowerCase().replace('_','-').startsWith(lang));
+  const list=mine.length?mine:all;
+  sel.length=1;
+  list.forEach(v=>sel.add(new Option(v.name+' ('+v.lang+')',v.name)));
+  const keep=getPref('voice','');
+  sel.value=list.some(v=>v.name===keep)?keep:'';
+  $('voiceNote').textContent=mine.length||!all.length?'':(lang==='bn'?'No Bengali voice is installed on this phone. Add one in Android Settings, Text-to-speech, then reopen Nova.':'No voice for this language, so all voices are shown.');
+}
+function applyFace(){
+  let u=getPref('faceImg','');
+  let st=$('faceStyle');
+  if(!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(u)){if(st)st.remove();return}
+  if(!st){st=document.createElement('style');st.id='faceStyle';document.head.append(st)}
+  st.textContent='.face,#att .face{background-image:url("'+u+'")!important;background-size:cover!important;background-position:center!important;background-color:#fff}';
+}
+$('faceChange').onclick=()=>$('faceFile').click();
+$('faceFile').onchange=()=>{
+  const f=$('faceFile').files[0];$('faceFile').value='';
+  if(!f)return;
+  const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{
+    const S=384,c=document.createElement('canvas');c.width=c.height=S;
+    const s=Math.min(img.width,img.height);
+    c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,S,S);
+    URL.revokeObjectURL(url);
+    setPref('faceImg',c.toDataURL('image/jpeg',.88));applyFace();
+  };
+  img.onerror=()=>URL.revokeObjectURL(url);
+  img.src=url;
 };
+$('faceReset').onclick=()=>{try{localStorage.removeItem('faceImg')}catch(e){}applyFace()};
+$('voiceTest').onclick=()=>{
+  if(!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  speakText($('lang').value.startsWith('bn')?'আমি নোভা। আপনার সাথে কথা বলতে পেরে ভালো লাগছে।':'Hi, I am Nova. This is how I sound.',()=>{});
+};
+{
+  const l=getPref('lang','');if(l&&[...$('lang').options].some(o=>o.value===l))$('lang').value=l;
+  const vs=getPref('vstyle','natural');if(VSTYLES[vs])$('vstyle').value=vs;
+  $('speak').checked=getPref('speak','1')==='1';
+}
+$('lang').onchange=()=>{setPref('lang',$('lang').value);setPref('voice','');fillVoices()};
+$('voice').onchange=()=>setPref('voice',$('voice').value);
+$('vstyle').onchange=()=>setPref('vstyle',$('vstyle').value);
+[['vrate','vrate'],['vpitch','vpitch'],['vvol','vvol']].forEach(([id,key])=>{
+  const el=$(id),v=getPref(key,'');if(v!=='')el.value=v;
+  el.onchange=()=>{setPref(key,el.value);$('voiceTest').onclick()};
+});
+$('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
+if(window.speechSynthesis){speechSynthesis.onvoiceschanged=fillVoices;fillVoices()}
+applyFace();
 loadConnected();
 render();
 </script>

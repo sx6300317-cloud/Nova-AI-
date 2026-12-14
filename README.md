@@ -14,6 +14,16 @@ Nova is a chat + voice assistant. This repo turns `nova-ai.html` into an install
   (OpenAI and Anthropic do not allow other apps to sign in with a ChatGPT/Claude account). The key is stored encrypted with the
   Android Keystore and is never handed back to the web page. Pick which one answers first under **AI brain**.
 
+## Any AI key, character image, voices
+- **Smart keys**: paste a key in any Connectors box and Nova recognises the service from the key (`gsk_` Groq, `AIza`/`AQ.` Gemini,
+  `sk-ant-` Claude, `sk-or-` OpenRouter, `sk-` ChatGPT) and connects it to the right one. Spaces, quotes, `Bearer ` and `NAME=` are removed.
+- **Free AIs**: Cerebras, Mistral, GitHub Models, NVIDIA NIM, Hugging Face and OpenRouter (free models) connect with their own free keys. Address and model are editable if a provider renames them. Every connected AI is also used as a backup when another fails.
+- **Gemini**: Google retires models often, so Nova tries the free ones in turn (and asks Google for its list) and remembers the one that works.
+- **Custom AI**: any other OpenAI-compatible service (DeepSeek, Mistral, Together...). Enter its address (ending in `/v1`), a model name and the key.
+- **Character**: Settings > Character > Change image (cropped to a square, kept on the phone). Reset brings back the original face.
+- **Voice**: Settings > Voice (voices for the chosen language), Voice style (Natural, Deep, Soft, Bright, Child-like, Fast, Slow) and Test voice.
+  Speed, Pitch and Volume sliders fine-tune it. The speaker button under each reply reads it aloud. Language, voice and style are remembered.
+
 ## Get the APK (no Android Studio needed)
 
 1. Create a GitHub repository (GitHub does not allow spaces, so use `Claude-AI-repository`) and upload all these files.

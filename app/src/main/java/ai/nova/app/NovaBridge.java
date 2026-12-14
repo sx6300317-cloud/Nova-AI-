@@ -38,7 +38,9 @@ public class NovaBridge {
     private final String groqKey = Secrets.groq();
     private final String geminiKey = Secrets.gemini();
     private final Vault vault;
-    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter", "groq", "gemini");
+    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter", "groq", "gemini", "custom", "cerebras", "mistral", "github", "nvidia", "huggingface");
+    /** Services that speak the OpenAI format; address, model and key are saved together as JSON {u, m, k}. */
+    private static final java.util.List<String> COMPAT = java.util.Arrays.asList("custom", "cerebras", "mistral", "github", "nvidia", "huggingface");
 
     private SpeechRecognizer recognizer;
     private int sttGen = 0;
@@ -65,6 +67,7 @@ public class NovaBridge {
         URL url;
         String key;
         String style; // "bearer", "anthropic" or "gemini"
+        if ("geminilist".equals(provider)) { doGeminiList(id); return; }
         try {
             if ("groq".equals(provider)) {
                 url = new URL("https://api.groq.com/openai/v1/chat/completions");
@@ -75,6 +78,16 @@ public class NovaBridge {
             } else if ("openrouter".equals(provider)) {
                 url = new URL("https://openrouter.ai/api/v1/chat/completions");
                 key = vault.get("openrouter"); style = "bearer";
+            } else if (COMPAT.contains(provider)) {
+                // OpenAI-compatible service: address, model and key were saved together (encrypted).
+                if (!vault.has(provider)) { deliver(id, 401, "{}"); return; }
+                JSONObject cfg = new JSONObject(vault.get(provider));
+                String base = cfg.optString("u", "").trim();
+                if (!base.toLowerCase().startsWith("https://")) { deliver(id, 400, "{}"); return; }
+                while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+                if (!base.endsWith("/chat/completions")) base += "/chat/completions";
+                url = new URL(base);
+                key = cfg.optString("k", ""); style = "bearer";
             } else if ("anthropic".equals(provider)) {
                 url = new URL("https://api.anthropic.com/v1/messages");
                 key = vault.get("anthropic"); style = "anthropic";
@@ -110,6 +123,31 @@ public class NovaBridge {
                 OutputStream os = c.getOutputStream();
                 try { os.write(out); } finally { os.close(); }
 
+                int code = c.getResponseCode();
+                InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                deliver(id, code, in == null ? "{}" : readAll(in));
+            } finally {
+                c.disconnect();
+            }
+        } catch (Exception e) {
+            deliver(id, 0, "{}");
+        }
+    }
+
+    /** Asks Google which Gemini models this key can use (so the app can pick one that still works). */
+    private void doGeminiList(String id) {
+        try {
+            String key = vault.has("gemini") ? vault.get("gemini") : geminiKey;
+            if (key.isEmpty()) { deliver(id, 401, "{}"); return; }
+            if (key.startsWith("AQ.")) { deliver(id, 404, "{}"); return; }
+            HttpURLConnection c = (HttpURLConnection) new URL(
+                    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").openConnection();
+            try {
+                c.setRequestMethod("GET");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("x-goog-api-key", key);
+                c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
                 int code = c.getResponseCode();
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
                 deliver(id, code, in == null ? "{}" : readAll(in));
@@ -235,8 +273,35 @@ public class NovaBridge {
     public String connectorSet(String provider, String key) {
         if (provider == null || key == null || !CONNECTORS.contains(provider)) return "bad";
         key = key.trim();
-        if (key.length() < 10 || key.length() > 400) return "bad";
+        if (COMPAT.contains(provider)) {
+            // Saved as JSON {u: address, m: model, k: key}.
+            try {
+                JSONObject o = new JSONObject(key);
+                if (!o.optString("u").toLowerCase().startsWith("https://") || o.optString("m").isEmpty()
+                        || o.optString("k").length() < 8) return "bad";
+            } catch (Exception e) { return "bad"; }
+            if (key.length() > 1200) return "bad";
+        } else if (key.length() < 10 || key.length() > 400) {
+            return "bad";
+        }
         return vault.put(provider, key) ? "ok" : "fail";
+    }
+
+    /** Address and model of each OpenAI-compatible connector. Never includes the keys. */
+    @JavascriptInterface
+    public String compatInfo() {
+        JSONObject all = new JSONObject();
+        for (String p : COMPAT) {
+            try {
+                if (!vault.has(p)) continue;
+                JSONObject c = new JSONObject(vault.get(p));
+                JSONObject o = new JSONObject();
+                o.put("url", c.optString("u"));
+                o.put("model", c.optString("m"));
+                all.put(p, o);
+            } catch (Exception ignored) { }
+        }
+        return all.toString();
     }
 
     @JavascriptInterface

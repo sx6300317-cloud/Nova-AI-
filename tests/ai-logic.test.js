@@ -23,9 +23,10 @@ function run(handler, opts = {}) {
   if (opts.brain) ctx.localStorage = { getItem: () => opts.brain };
   ctx.window.NovaNative = {
     connectorList: () => JSON.stringify(opts.connected || []),
+    compatInfo: () => JSON.stringify(opts.compat || {}),
     call(id, provider, model, body) {
       const b = JSON.parse(body); calls.push({ provider, model, b });
-      const [status, payload] = handler(provider, b);
+      const [status, payload] = handler(provider, b, model);
       setImmediate(() => ctx.window.__novaDone(id, status, b64(JSON.stringify(payload))));
     }
   };
@@ -116,6 +117,69 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   }
   t = run(() => [401, {}]);
   try { await t.ask([{ role: 'user', text: 'x' }]); } catch (e) { assert(e.fails.every(f => f.status === 401 && !f.detail)); }
+
+
+  // ---- key detection / cleaning: a key pasted in the wrong box is routed to the right service
+  const dctx = { JSON, Error, Promise, console }; dctx.window = dctx; vm.createContext(dctx);
+  vm.runInContext(block + '\nthis.detectProvider=detectProvider;this.cleanKey=cleanKey;', dctx);
+  const fake = n => 'X'.repeat(n);
+  assert.strictEqual(dctx.detectProvider('gsk_' + fake(40)), 'groq');
+  assert.strictEqual(dctx.detectProvider('sk-ant-api03-' + fake(40)), 'anthropic');
+  assert.strictEqual(dctx.detectProvider('sk-or-v1-' + fake(40)), 'openrouter');
+  assert.strictEqual(dctx.detectProvider('AIza' + fake(35)), 'gemini');
+  assert.strictEqual(dctx.detectProvider('AQ.' + fake(35)), 'gemini');
+  assert.strictEqual(dctx.detectProvider('sk-proj-' + fake(40)), 'openai');
+  assert.strictEqual(dctx.detectProvider('sk-' + fake(40)), 'openai');
+  assert.strictEqual(dctx.detectProvider('something-else-123456'), '');
+  assert.strictEqual(dctx.cleanKey('  GROQ_API_KEY="gsk_abc def\n123"  '), 'gsk_abcdef123');
+  assert.strictEqual(dctx.cleanKey('Bearer gsk_abc'), 'gsk_abc');
+
+  // Custom AI connector goes first when chosen and uses the saved model
+  t = run(p => p === 'custom' ? groqOK('[happy] from custom') : [500, {}], { brain: 'custom', connected: ['custom'], compat: { custom: { url: 'https://api.example.com/v1', model: 'my-model' } } });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[happy] from custom');
+  assert.strictEqual(t.calls[0].provider, 'custom');
+  assert.strictEqual(t.calls[0].b.model, 'my-model');
+
+
+  // ---- Gemini retires models: a 404 moves on to the next model and the one that works is used
+  t = run((p, b, model) => p === 'gemini' ? (model === 'gemini-3.5-flash-lite' ? [404, { error: { message: 'model not found' } }] : gemOK('[happy] second model')) : [500, {}]);
+  out = await t.ask([{ role: 'user', text: 'x' }], 'data:image/jpeg;base64,QUJD');
+  assert.strictEqual(out, '[happy] second model');
+  assert.deepStrictEqual(t.calls.filter(c => c.provider === 'gemini').map(c => c.model), ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
+
+  // every built-in name 404s -> ask Google for the model list and use what it offers
+  t = run((p, b, model) => {
+    if (p === 'geminilist') return [200, { models: [
+      { name: 'models/gemini-9.9-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-9.9-flash-preview-tts', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-9.9-flash-lite', supportedGenerationMethods: ['generateContent'] }] }];
+    if (p === 'gemini') return model === 'gemini-9.9-flash-lite' ? gemOK('[cool] found it') : [404, {}];
+    return [500, {}];
+  });
+  out = await t.ask([{ role: 'user', text: 'x' }], 'data:image/jpeg;base64,QUJD');
+  assert.strictEqual(out, '[cool] found it');
+
+  // a 401 (bad key) does not try every model
+  t = run(p => p === 'gemini' ? [401, { error: { message: 'bad key' } }] : [500, {}]);
+  await assert.rejects(t.ask([{ role: 'user', text: 'x' }], 'data:image/jpeg;base64,QUJD'));
+  assert.strictEqual(t.calls.filter(c => c.provider === 'gemini').length, 1);
+
+  // an empty reply is reported, not silently swallowed
+  t = run(p => p === 'groq' ? groqOK('') : gemOK(''));
+  try { await t.ask([{ role: 'user', text: 'x' }]); assert.fail('should throw'); } catch (e) {
+    assert.strictEqual(JSON.stringify(e.fails.map(f => [f.provider, f.status])), JSON.stringify([['groq', 200], ['gemini', 200]]));
+  }
+
+  // other connected AIs are used as a last backup (free providers)
+  t = run(p => p === 'mistral' ? groqOK('[happy] from mistral') : [500, {}], { connected: ['mistral'], compat: { mistral: { url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' } } });
+  out = await t.ask([{ role: 'user', text: 'x' }]);
+  assert.strictEqual(out, '[happy] from mistral');
+  assert.strictEqual(t.calls.at(-1).b.model, 'mistral-small-latest');
+  assert.strictEqual(dctx.detectProvider('csk-' + fake(40)), 'cerebras');
+  assert.strictEqual(dctx.detectProvider('nvapi-' + fake(40)), 'nvidia');
+  assert.strictEqual(dctx.detectProvider('hf_' + fake(34)), 'huggingface');
+  assert.strictEqual(dctx.detectProvider('github_pat_' + fake(40)), 'github');
 
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });
