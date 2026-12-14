@@ -118,6 +118,9 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 .faceRow button{height:40px;padding:0 14px}
 #voiceNote{display:block;color:var(--soft);line-height:1.3}
 #voiceNote:empty{display:none}
+#modelRow{display:grid;gap:8px;margin-top:8px}
+#modelNote{color:var(--soft);line-height:1.3}
+#modelNote:empty{display:none}
 #prefs label input[type=range]{display:block;width:100%;margin-top:6px}
 </style>
 </head>
@@ -180,6 +183,12 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 
 <h2 class="sec">AI brain</h2>
 <select id="brain" aria-label="AI brain"><option value="auto">Auto (Groq + Gemini)</option></select>
+<div id="modelRow" hidden>
+<input id="modelPick" list="modelList" placeholder="Model name (empty = default)" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Model name">
+<datalist id="modelList"></datalist>
+<button id="modelBrowse" type="button">Show all models of this AI</button>
+<small id="modelNote"></small>
+</div>
 
 <h2 class="sec">APKs <button class="ic" id="apkAdd" aria-label="Add APK">＋</button></h2>
 <div id="apkBox" role="button" tabindex="0" aria-label="Add an APK"></div>
@@ -194,8 +203,10 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h1 id="cfTitle" style="flex:0">Connect</h1>
 <p id="cfHelp"></p>
 <a id="cfLink" target="_blank" rel="noopener">Get a key ↗</a>
+<select id="cfPreset" hidden aria-label="Pick a service"><option value="">Pick a service (or fill in below)</option></select>
+<datalist id="cfModels"></datalist>
 <input id="cfUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Address, e.g. https://api.deepseek.com/v1" aria-label="Service address" hidden>
-<input id="cfModel" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Model name, e.g. deepseek-chat" aria-label="Model name" hidden>
+<input id="cfModel" list="cfModels" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Model name, e.g. deepseek-chat" aria-label="Model name" hidden>
 <input id="cfKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste API key" aria-label="API key">
 <p id="cfMsg" aria-live="polite"></p>
 <div class="row"><button class="close">Cancel</button><button id="cfSave" class="go">Connect</button></div>
@@ -318,8 +329,42 @@ const CONN={
   github:{name:'GitHub Models',sub:'Free · GPT, Llama, DeepSeek',color:'#24292f',compat:true,style:'oa',url:'https://models.github.ai/inference',model:'openai/gpt-4.1-mini',link:'https://github.com/settings/personal-access-tokens/new',help:'Make a GitHub token that has the "Models" read permission and paste it here.'},
   nvidia:{name:'NVIDIA NIM',sub:'Free credits · Llama, Nemotron',color:'#76b900',compat:true,style:'oa',url:'https://integrate.api.nvidia.com/v1',model:'meta/llama-3.3-70b-instruct',link:'https://build.nvidia.com/settings/api-keys',help:'Free key from build.nvidia.com.'},
   huggingface:{name:'Hugging Face',sub:'Free monthly credits · open models',color:'#ffb000',compat:true,style:'oa',url:'https://router.huggingface.co/v1',model:'meta-llama/Llama-3.3-70B-Instruct',link:'https://huggingface.co/settings/tokens',help:'Make a token that can call Inference Providers and paste it here.'},
-  custom:{name:'Custom AI',sub:'Any other AI service (DeepSeek, Together...)',color:'#6b7280',model:'',compat:true,style:'oa',url:'',link:'',help:'Works with any service that speaks the OpenAI format. Type its address (ending in /v1), a model name, and your key for it.'}
+  custom:{name:'Custom AI',sub:'Any other AI service (DeepSeek, Together...)',color:'#6b7280',model:'',compat:true,style:'oa',url:'',link:'',help:'Works with any service that speaks the OpenAI format. Type its address (ending in /v1), a model name, and your key for it.'},
+  custom2:{name:'Custom AI 2',sub:'Another AI service of your choice',color:'#6b7280',model:'',compat:true,style:'oa',url:'',link:'',help:'Works with any service that speaks the OpenAI format. Type its address (ending in /v1), a model name, and your key for it.'},
+  custom3:{name:'Custom AI 3',sub:'Another AI service of your choice',color:'#6b7280',model:'',compat:true,style:'oa',url:'',link:'',help:'Works with any service that speaks the OpenAI format. Type its address (ending in /v1), a model name, and your key for it.'},
+  custom4:{name:'Custom AI 4',sub:'Another AI service of your choice',color:'#6b7280',model:'',compat:true,style:'oa',url:'',link:'',help:'Works with any service that speaks the OpenAI format. Type its address (ending in /v1), a model name, and your key for it.'}
 };
+/* Services you can fill in with one tap under "Custom AI". Address and model stay editable. */
+const PRESETS=[
+  ['DeepSeek','https://api.deepseek.com/v1','deepseek-chat','https://platform.deepseek.com/api_keys'],
+  ['Together AI','https://api.together.xyz/v1','meta-llama/Llama-3.3-70B-Instruct-Turbo','https://api.together.ai/settings/api-keys'],
+  ['xAI Grok','https://api.x.ai/v1','grok-4','https://console.x.ai'],
+  ['Perplexity','https://api.perplexity.ai','sonar','https://www.perplexity.ai/settings/api'],
+  ['Fireworks AI','https://api.fireworks.ai/inference/v1','accounts/fireworks/models/llama-v3p3-70b-instruct','https://fireworks.ai/account/api-keys'],
+  ['SambaNova','https://api.sambanova.ai/v1','Meta-Llama-3.3-70B-Instruct','https://cloud.sambanova.ai/apis'],
+  ['Cohere','https://api.cohere.ai/compatibility/v1','command-a-03-2025','https://dashboard.cohere.com/api-keys'],
+  ['Moonshot Kimi','https://api.moonshot.ai/v1','kimi-k2-0905-preview','https://platform.moonshot.ai/console/api-keys'],
+  ['Qwen (Alibaba)','https://dashscope-intl.aliyuncs.com/compatible-mode/v1','qwen-plus','https://bailian.console.alibabacloud.com/?apiKey=1'],
+  ['Z.ai GLM','https://api.z.ai/api/paas/v4','glm-4.6','https://z.ai/manage-apikey/apikey-list'],
+  ['Hyperbolic','https://api.hyperbolic.xyz/v1','meta-llama/Llama-3.3-70B-Instruct','https://app.hyperbolic.xyz/settings']
+];
+/* The model you picked in Settings wins over the default. */
+function modelPref(id){try{return localStorage.getItem('model:'+id)||''}catch(e){return ''}}
+const dispName=id=>(compat[id]&&compat[id].n)||(CONN[id]||KEYONLY[id]||{name:id}).name;
+/* Turn any provider's "list models" answer into plain model names. */
+function parseModels(text){
+  let j;try{j=JSON.parse(text)}catch(e){return []}
+  const arr=Array.isArray(j)?j:Array.isArray(j.data)?j.data:Array.isArray(j.models)?j.models:[];
+  return arr
+    .filter(m=>typeof m==='string'||!m.supportedGenerationMethods||m.supportedGenerationMethods.includes('generateContent'))
+    .map(m=>typeof m==='string'?m:(m.id||String(m.name||'').replace(/^models\//,'')))
+    .filter(n=>n&&!/embed|whisper|tts|moderation|rerank|guard|dall-e|transcribe|image/i.test(n))
+    .sort();
+}
+async function listModels(id){
+  const r=await native('models',id,{});
+  return r.status===200?parseModels(r.text):null;
+}
 /* Guess which service a key belongs to from its prefix, so a key pasted in the wrong box still lands in the right place. */
 function detectProvider(k){
   if(/^gsk_/.test(k))return 'groq';
@@ -344,10 +389,11 @@ const KEYONLY={
 };
 let connected=[],builtin=[],compat={};
 const isCompat=id=>!!(CONN[id]&&CONN[id].compat);
-const modelOf=id=>isCompat(id)?((compat[id]&&compat[id].model)||CONN[id].model||''):(CONN[id]||{}).model;
+const isCustom=id=>/^custom\d?$/.test(id);
+const modelOf=id=>modelPref(id)||(isCompat(id)?((compat[id]&&compat[id].model)||CONN[id].model||''):(CONN[id]||{}).model);
 function loadConnected(){try{compat=JSON.parse(window.NovaNative&&NovaNative.compatInfo?NovaNative.compatInfo():'{}')}catch(e){compat={}}
   try{connected=JSON.parse(window.NovaNative?NovaNative.connectorList():'[]')}catch(e){connected=[]}try{builtin=JSON.parse(window.NovaNative&&NovaNative.builtinList?NovaNative.builtinList():'[]')}catch(e){builtin=[]}}
-function getBrain(){try{const b=localStorage.getItem('brain');return connected.includes(b)?b:'auto'}catch(e){return 'auto'}}
+function getBrain(){try{const b=localStorage.getItem('brain');return connected.includes(b)||builtin.includes(b)?b:'auto'}catch(e){return 'auto'}}
 
 const pending={};let callId=0;
 window.__novaDone=(id,status,b64)=>{
@@ -376,7 +422,7 @@ async function viaOpenAIStyle(provider,model,messages,img){
   if(r.status!==200)throw fail(provider,r);
   return JSON.parse(r.text).choices[0].message.content||'';
 }
-const viaGroq=(m,img)=>viaOpenAIStyle('groq',img?GROQ_VISION:GROQ_TEXT,m,img);
+const viaGroq=(m,img)=>viaOpenAIStyle('groq',img?GROQ_VISION:(modelPref('groq')||GROQ_TEXT),m,img);
 async function viaAnthropic(messages,img){
   const msgs=messages.map(m=>({role:m.role,content:m.content}));
   if(img){
@@ -404,7 +450,7 @@ async function geminiRun(body){
     }
     return null;
   };
-  let r=await go([saved,...GEM_STATIC]);
+  let r=await go([modelPref('gemini'),saved,...GEM_STATIC]);
   if(r)return r;
   const lr=await native('geminilist','',{});
   let found=[];
@@ -439,7 +485,8 @@ async function ask(history,img){
      If the user picked a connector in Settings, it goes first. Every other connected AI is a last backup. */
   const order=img?[['gemini',viaGemini],['groq',viaGroq]]:[['groq',viaGroq],['gemini',viaGemini]];
   const brain=getBrain();
-  if(brain!=='auto'&&CONN[brain])order.unshift([brain,viaConn(brain)]);
+  if(brain==='groq'||brain==='gemini'){const i=order.findIndex(x=>x[0]===brain);if(i>0)order.unshift(order.splice(i,1)[0])}
+  else if(brain!=='auto'&&CONN[brain])order.unshift([brain,viaConn(brain)]);
   connected.filter(id=>CONN[id]&&id!==brain).forEach(id=>order.push([id,viaConn(id)]));
   const fails=[];
   for(const [id,f] of order){
@@ -455,7 +502,7 @@ async function ask(history,img){
   }
   const e=Error(fails.map(f=>f.message).join(' | ')||'empty');e.fails=fails;throw e;
 }
-function nameOf(id){return (CONN[id]||KEYONLY[id]||{name:id}).name}
+function nameOf(id){return dispName(id)}
 function why(f){
   if(f.status===200)return 'sent an empty reply';
   if(f.status===0)return 'no internet connection (or blocked)';
@@ -479,8 +526,18 @@ function explain(e){
 function fillBrain(){
   const sel=$('brain');if(!sel)return;
   sel.length=1;
-  connected.filter(id=>CONN[id]).forEach(id=>sel.add(new Option(CONN[id].name,id)));
+  ['groq','gemini'].forEach(id=>{if(connected.includes(id)||builtin.includes(id))sel.add(new Option(KEYONLY[id].name,id))});
+  connected.filter(id=>CONN[id]).forEach(id=>sel.add(new Option(dispName(id),id)));
   sel.value=getBrain();
+  syncModelRow();
+}
+function syncModelRow(){
+  const b=getBrain(),row=$('modelRow');if(!row)return;
+  row.hidden=b==='auto';
+  if(b==='auto')return;
+  $('modelPick').value=modelPref(b);
+  $('modelPick').placeholder='Default: '+(b==='groq'?GROQ_TEXT:b==='gemini'?'chosen automatically':modelOf(b));
+  $('modelNote').textContent='';
 }
 function drawConns(){
   const box=$('conns');if(!box)return;
@@ -497,22 +554,26 @@ function drawConns(){
     const mine=connected.includes(id),ok=mine||builtin.includes(id);
     row(id==='gemini'?'✦':'G',c.color,c.name,c.sub,ok,mine?'✓ Connected':builtin.includes(id)?'✓ Built in':'Connect',()=>openConn(id));
   });
+  const slots=['custom','custom2','custom3','custom4'];
   Object.entries(CONN).forEach(([id,c])=>{
-    const ok=connected.includes(id);
-    row(c.name[0],c.color,c.name,c.sub,ok,ok?'✓ Connected':'Connect',()=>openConn(id));
+    const ok=connected.includes(id),k=slots.indexOf(id);
+    if(k>0&&!ok&&!connected.includes(slots[k-1]))return;   /* "Custom AI 2" appears after "Custom AI" is used */
+    const nm=dispName(id);
+    row(nm[0],c.color,nm,c.sub,ok,ok?'✓ Connected':'Connect',()=>openConn(id));
   });
 }
 let connId=null;
 function openConn(id){
   connId=id;const c=CONN[id]||KEYONLY[id],ok=connected.includes(id);
-  $('cfTitle').textContent=(ok?'Manage ':'Connect ')+c.name;
+  $('cfTitle').textContent=(ok?'Manage ':'Connect ')+dispName(id);
   $('cfHelp').textContent=c.help+' It is stored encrypted on this phone.';
   const comp=isCompat(id);
   $('cfLink').hidden=!c.link;if(c.link)$('cfLink').href=c.link;
   $('cfUrl').hidden=$('cfModel').hidden=!comp;
   $('cfUrl').value=comp?((compat[id]&&compat[id].url)||c.url||''):'';$('cfModel').value=comp?modelOf(id):'';
-  $('cfKey').value='';$('cfMsg').textContent=ok?'Already connected. Paste a new key to replace it.':'';
-  $('cfSave').textContent=ok?'Replace key':'Connect';
+  $('cfPreset').hidden=!isCustom(id);$('cfPreset').value='';$('cfModels').innerHTML='';
+  $('cfKey').value='';$('cfMsg').textContent=ok?(comp?'Already connected. Change the model and tap Save, or paste a new key to replace it.':'Already connected. Paste a new key to replace it.'):'';
+  $('cfSave').textContent=ok?(comp?'Save':'Replace key'):'Connect';
   let rm=$('cfRemove');
   if(ok&&!rm){rm=document.createElement('button');rm.id='cfRemove';rm.textContent='Disconnect';rm.style.cssText='background:#e5484d;color:#fff';rm.onclick=()=>{NovaNative.connectorRemove(connId);afterConn()};$('cfSave').parentNode.prepend(rm)}
   else if(!ok&&rm)rm.remove();
@@ -523,8 +584,8 @@ async function testKey(id){
   try{
     const c=CONN[id];
     if(id==='gemini')return await geminiRun({contents:[{role:'user',parts:[{text:'hi'}]}],generationConfig:{maxOutputTokens:64}});
-    if(id==='anthropic')return await native('anthropic',c.model,{model:c.model,max_tokens:5,messages:[{role:'user',content:'hi'}]});
-    const m=id==='groq'?GROQ_TEXT:modelOf(id);
+    if(id==='anthropic')return await native('anthropic',modelOf(id),{model:modelOf(id),max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    const m=id==='groq'?(modelPref('groq')||GROQ_TEXT):modelOf(id);
     return await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
   }catch(e){return{status:0,text:'{}'}}
 }
@@ -532,19 +593,23 @@ $('cfSave').onclick=async()=>{
   const msg=t=>{$('cfMsg').textContent=t};
   if(!window.NovaNative){msg('Connectors work inside the Nova Android app.');return}
   const k=cleanKey($('cfKey').value);
-  if(k.length<8){msg('That key looks too short.');return}
   let id=connId,note='',switched=false;
-  const det=id==='custom'?'':detectProvider(k);
+  const keepKey=!k&&isCompat(id)&&connected.includes(id);   /* only changing the model of a saved connection */
+  if(!keepKey&&k.length<8){msg('That key looks too short.');return}
+  const det=(isCustom(id)||keepKey)?'':detectProvider(k);
   if(det&&det!==id){note='That looks like a '+nameOf(det)+' key, so I connected it to '+nameOf(det)+'. ';id=connId=det;switched=true;$('cfTitle').textContent='Connect '+nameOf(id)}
   let payload=k;
   if(isCompat(id)){
     const u=((switched?'':$('cfUrl').value.trim())||CONN[id].url||'').replace(/\s+/g,''),m=(switched?'':$('cfModel').value.trim())||CONN[id].model||'';
     if(!/^https:\/\/\S+$/i.test(u)){msg('The service address must start with https://');return}
-    if(!m){msg('Type the model name this service uses.');return}
-    payload=JSON.stringify({u,m,k});
+    if(!m){msg('Type the model name this service uses (or pick one from the list).');return}
+    if(keepKey&&compat[id]&&compat[id].url&&compat[id].url!==u){msg('To change the address, paste the key again.');return}
+    try{localStorage.setItem('model:'+id,m)}catch(e){}
+    const pi=$('cfPreset').value,name=(pi!==''&&PRESETS[+pi])?PRESETS[+pi][0]:((compat[id]&&compat[id].n)||'');
+    payload=JSON.stringify({u,m,k,n:name});
   }else if(k.length<10){msg('That key looks too short.');return}
-  if(NovaNative.connectorSet(id,payload)!=='ok'){msg('Could not save the key.');return}
-  $('cfKey').value='';$('cfSave').disabled=true;msg(note+'Testing the key…');
+  if(!keepKey&&NovaNative.connectorSet(id,payload)!=='ok'){msg('Could not save the key.');return}
+  $('cfKey').value='';$('cfSave').disabled=true;msg(note+'Testing…');
   loadConnected();
   const r=await testKey(id);
   $('cfSave').disabled=false;
@@ -553,11 +618,41 @@ $('cfSave').onclick=async()=>{
     afterConn();return;
   }
   if(r.status===0){msg(note+'Saved, but I could not reach the internet to test it. Check your connection.');loadConnected();fillBrain();drawConns();return}
-  let detail='';try{const j=JSON.parse(r.text);detail=String((j.error&&(j.error.message||j.error))||'').slice(0,160)}catch(e){}
+  let detail='';try{const j=JSON.parse(r.text);detail=String((j.error&&(j.error.message||j.error))||j.message||'').slice(0,160)}catch(e){}
+  /* A wrong model name looks like a failed key. Ask the service for its models: if that works, the key is fine. */
+  if(isCompat(id)&&(r.status===404||r.status===400||r.status===422)){
+    const names=await listModels(id);
+    if(names&&names.length){
+      $('cfModels').innerHTML='';names.forEach(n=>$('cfModels').append(new Option(n)));
+      loadConnected();fillBrain();drawConns();
+      msg(note+'Your key works, but the model “'+modelOf(id)+'” was not accepted'+(detail?' ('+detail+')':'')+'. Tap the Model box, pick one of the '+names.length+' models, then tap Save.');
+      return;
+    }
+  }
   NovaNative.connectorRemove(id);loadConnected();fillBrain();drawConns();
   msg(note+'✗ '+nameOf(id)+' rejected this key (code '+r.status+')'+(detail?': '+detail:'')+'. The key may be mistyped, expired or deleted. Make a new one, copy it with the copy button, and paste it here.'+(isCompat(id)?' Also check the service address and model name.':' If this key is from a different AI service, connect it under “Custom AI”.'));
 };
-$('brain').onchange=()=>{try{localStorage.setItem('brain',$('brain').value)}catch(e){}};
+$('cfPreset').onchange=()=>{
+  const pr=PRESETS[+$('cfPreset').value];if(!pr)return;
+  $('cfUrl').value=pr[1];$('cfModel').value=pr[2];$('cfLink').href=pr[3];$('cfLink').hidden=false;
+  $('cfHelp').textContent='Get a key from '+pr[0]+', paste it below. Address and model are filled in; change them if the service renamed something.';
+};
+PRESETS.forEach((pr,i)=>$('cfPreset').add(new Option(pr[0],String(i))));
+$('brain').onchange=()=>{try{localStorage.setItem('brain',$('brain').value)}catch(e){}syncModelRow()};
+$('modelPick').onchange=()=>{
+  const b=getBrain(),v=$('modelPick').value.trim();
+  try{v?localStorage.setItem('model:'+b,v):localStorage.removeItem('model:'+b)}catch(e){}
+  $('modelNote').textContent=v?'Using '+v+' for '+nameOf(b)+'.':'Back to the default model.';
+};
+$('modelBrowse').onclick=async()=>{
+  const b=getBrain();if(b==='auto'||!window.NovaNative)return;
+  $('modelNote').textContent='Loading models…';
+  const names=await listModels(b);
+  if(!names||!names.length){$('modelNote').textContent='Could not get the list. You can still type a model name.';return}
+  const dl=$('modelList');dl.innerHTML='';names.forEach(n=>dl.append(new Option(n)));
+  $('modelNote').textContent=names.length+' models found. Tap the box above to pick one.';
+  $('modelPick').focus();
+};
 
 let apks=[];
 const sizeMB=n=>(n/1048576).toFixed(1)+' MB';

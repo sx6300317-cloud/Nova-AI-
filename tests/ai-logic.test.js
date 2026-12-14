@@ -20,10 +20,11 @@ function run(handler, opts = {}) {
     escape: global.escape, decodeURIComponent, JSON, Error, Promise, console,
   };
   ctx.window = ctx;   // like a browser: window === global object
-  if (opts.brain) ctx.localStorage = { getItem: () => opts.brain };
+  ctx.localStorage = { getItem: k => k === 'brain' ? (opts.brain || null) : ((opts.prefs || {})[k] || null), setItem() {} };
   ctx.window.NovaNative = {
     connectorList: () => JSON.stringify(opts.connected || []),
     compatInfo: () => JSON.stringify(opts.compat || {}),
+    builtinList: () => JSON.stringify(opts.builtin || []),
     call(id, provider, model, body) {
       const b = JSON.parse(body); calls.push({ provider, model, b });
       const [status, payload] = handler(provider, b, model);
@@ -121,7 +122,7 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
 
   // ---- key detection / cleaning: a key pasted in the wrong box is routed to the right service
   const dctx = { JSON, Error, Promise, console }; dctx.window = dctx; vm.createContext(dctx);
-  vm.runInContext(block + '\nthis.detectProvider=detectProvider;this.cleanKey=cleanKey;', dctx);
+  vm.runInContext(block + '\nthis.detectProvider=detectProvider;this.cleanKey=cleanKey;this.parseModels=parseModels;', dctx);
   const fake = n => 'X'.repeat(n);
   assert.strictEqual(dctx.detectProvider('gsk_' + fake(40)), 'groq');
   assert.strictEqual(dctx.detectProvider('sk-ant-api03-' + fake(40)), 'anthropic');
@@ -180,6 +181,23 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.strictEqual(dctx.detectProvider('nvapi-' + fake(40)), 'nvidia');
   assert.strictEqual(dctx.detectProvider('hf_' + fake(34)), 'huggingface');
   assert.strictEqual(dctx.detectProvider('github_pat_' + fake(40)), 'github');
+
+
+  // ---- "any model": the model picked in Settings wins, and model lists from any service are understood
+  t = run(p => p === 'openai' ? groqOK('[happy] custom model') : [500, {}], { brain: 'openai', connected: ['openai'], prefs: { 'model:openai': 'gpt-5-mini' } });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[happy] custom model');
+  assert.strictEqual(t.calls[0].b.model, 'gpt-5-mini');
+  const pm = x => JSON.stringify(dctx.parseModels(JSON.stringify(x)));
+  assert.strictEqual(pm({ data: [{ id: 'b-model' }, { id: 'a-model' }, { id: 'text-embedding-3' }] }), '["a-model","b-model"]');
+  assert.strictEqual(pm([{ id: 'z' }, { id: 'y' }]), '["y","z"]');
+  assert.strictEqual(pm({ models: [{ name: 'models/gemini-x-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed-1', supportedGenerationMethods: ['embedContent'] }] }), '["gemini-x-flash"]');
+  assert.strictEqual(pm('garbage'), '[]');
+
+  // a built-in brain picked in Settings goes first
+  t = run(p => p === 'gemini' ? gemOK('[happy] gemini first') : groqOK('[happy] groq'), { brain: 'gemini', builtin: ['gemini'] });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[happy] gemini first');
 
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

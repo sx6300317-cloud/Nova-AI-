@@ -38,9 +38,9 @@ public class NovaBridge {
     private final String groqKey = Secrets.groq();
     private final String geminiKey = Secrets.gemini();
     private final Vault vault;
-    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter", "groq", "gemini", "custom", "cerebras", "mistral", "github", "nvidia", "huggingface");
+    private static final java.util.List<String> CONNECTORS = java.util.Arrays.asList("openai", "anthropic", "openrouter", "groq", "gemini", "custom", "custom2", "custom3", "custom4", "cerebras", "mistral", "github", "nvidia", "huggingface");
     /** Services that speak the OpenAI format; address, model and key are saved together as JSON {u, m, k}. */
-    private static final java.util.List<String> COMPAT = java.util.Arrays.asList("custom", "cerebras", "mistral", "github", "nvidia", "huggingface");
+    private static final java.util.List<String> COMPAT = java.util.Arrays.asList("custom", "custom2", "custom3", "custom4", "cerebras", "mistral", "github", "nvidia", "huggingface");
 
     private SpeechRecognizer recognizer;
     private int sttGen = 0;
@@ -67,7 +67,11 @@ public class NovaBridge {
         URL url;
         String key;
         String style; // "bearer", "anthropic" or "gemini"
-        if ("geminilist".equals(provider)) { doGeminiList(id); return; }
+        if ("geminilist".equals(provider)) { doModels(id, "gemini"); return; }
+        if ("models".equals(provider)) {
+            if (model != null && model.matches("[a-z0-9]{1,20}")) doModels(id, model); else deliver(id, 400, "{}");
+            return;
+        }
         try {
             if ("groq".equals(provider)) {
                 url = new URL("https://api.groq.com/openai/v1/chat/completions");
@@ -134,20 +138,53 @@ public class NovaBridge {
         }
     }
 
-    /** Asks Google which Gemini models this key can use (so the app can pick one that still works). */
-    private void doGeminiList(String id) {
+    /** Asks a service which models this key can use, so the app can offer any of them. */
+    private void doModels(String id, String target) {
         try {
-            String key = vault.has("gemini") ? vault.get("gemini") : geminiKey;
-            if (key.isEmpty()) { deliver(id, 401, "{}"); return; }
-            if (key.startsWith("AQ.")) { deliver(id, 404, "{}"); return; }
-            HttpURLConnection c = (HttpURLConnection) new URL(
-                    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").openConnection();
+            URL url;
+            String key;
+            String style = "bearer";
+            if ("groq".equals(target)) {
+                url = new URL("https://api.groq.com/openai/v1/models");
+                key = vault.has("groq") ? vault.get("groq") : groqKey;
+            } else if ("openai".equals(target)) {
+                url = new URL("https://api.openai.com/v1/models");
+                key = vault.get("openai");
+            } else if ("openrouter".equals(target)) {
+                url = new URL("https://openrouter.ai/api/v1/models");
+                key = vault.get("openrouter");
+            } else if ("anthropic".equals(target)) {
+                url = new URL("https://api.anthropic.com/v1/models?limit=100");
+                key = vault.get("anthropic"); style = "anthropic";
+            } else if ("gemini".equals(target)) {
+                key = vault.has("gemini") ? vault.get("gemini") : geminiKey; style = "gemini";
+                if (key.startsWith("AQ.")) { deliver(id, 404, "{}"); return; }
+                url = new URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200");
+            } else if (COMPAT.contains(target)) {
+                if (!vault.has(target)) { deliver(id, 401, "{}"); return; }
+                JSONObject cfg = new JSONObject(vault.get(target));
+                String base = cfg.optString("u", "").trim();
+                if (!base.toLowerCase().startsWith("https://")) { deliver(id, 400, "{}"); return; }
+                while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+                if (base.endsWith("/chat/completions")) base = base.substring(0, base.length() - "/chat/completions".length());
+                url = new URL(base + "/models");
+                key = cfg.optString("k", "");
+            } else {
+                deliver(id, 400, "{}");
+                return;
+            }
+            if (key == null || key.isEmpty()) { deliver(id, 401, "{}"); return; }
+            HttpURLConnection c = (HttpURLConnection) url.openConnection();
             try {
                 c.setRequestMethod("GET");
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(30000);
-                c.setRequestProperty("x-goog-api-key", key);
                 c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
+                if ("bearer".equals(style)) c.setRequestProperty("Authorization", "Bearer " + key);
+                else if ("anthropic".equals(style)) {
+                    c.setRequestProperty("x-api-key", key);
+                    c.setRequestProperty("anthropic-version", "2023-06-01");
+                } else c.setRequestProperty("x-goog-api-key", key);
                 int code = c.getResponseCode();
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
                 deliver(id, code, in == null ? "{}" : readAll(in));
@@ -298,6 +335,9 @@ public class NovaBridge {
                 JSONObject o = new JSONObject();
                 o.put("url", c.optString("u"));
                 o.put("model", c.optString("m"));
+                String n = c.optString("n", "");
+                if (n.length() > 40) n = n.substring(0, 40);
+                o.put("n", n);
                 all.put(p, o);
             } catch (Exception ignored) { }
         }
