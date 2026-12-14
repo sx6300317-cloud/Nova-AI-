@@ -109,5 +109,13 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   await t.ask([{ role: 'user', text: 'hi' }]);
   assert.deepStrictEqual(t.calls.map(c => c.provider), ['groq']);
 
+  // errors carry provider + reason
+  t = run(p => p === 'groq' ? [401, { error: { message: 'Invalid API Key' } }] : [400, { error: { message: 'API key not valid' } }]);
+  try { await t.ask([{ role: 'user', text: 'x' }]); assert.fail('should throw'); } catch (e) {
+    assert.strictEqual(JSON.stringify(e.fails.map(f => [f.provider, f.status, f.detail])), JSON.stringify([['groq', 401, 'Invalid API Key'], ['gemini', 400, 'API key not valid']]));
+  }
+  t = run(() => [401, {}]);
+  try { await t.ask([{ role: 'user', text: 'x' }]); } catch (e) { assert(e.fails.every(f => f.status === 401 && !f.detail)); }
+
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

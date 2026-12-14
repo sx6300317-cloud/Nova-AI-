@@ -249,6 +249,19 @@ public class NovaBridge {
         return a.toString();
     }
 
+    @JavascriptInterface
+    public void share(final String text) {
+        if (text == null) return;
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TEXT, text);
+                act.startActivity(Intent.createChooser(i, "Share"));
+            }
+        });
+    }
+
     /** Providers whose key was baked in at build time (names only). */
     @JavascriptInterface
     public String builtinList() {

@@ -107,6 +107,12 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 #connForm{align-items:stretch;justify-content:center}
 #connForm input{height:48px;border:0;border-radius:14px;background:var(--card);padding:0 14px}
 #connForm .row{justify-content:stretch}#connForm .row button{flex:1}
+
+.m .acts{display:flex;gap:0;margin:6px -8px -6px;white-space:normal}
+.m .acts button{width:38px;height:34px;min-width:0;padding:0;background:none;border:0;box-shadow:none;border-radius:10px;display:grid;place-items:center;color:var(--soft)}
+.m .acts button.on{color:var(--a)}
+.m .acts svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.m .acts .dn svg{transform:rotate(180deg)}
 </style>
 </head>
 <body>
@@ -212,8 +218,38 @@ function add(role,text,img,face){
   if(img){const i=new Image();i.src=img;i.alt='Attached image';d.append(i)}
   if(role!=='user'){const f=document.createElement('span');f.className='face';const n=MOODS[face]??1;f.style.backgroundPosition=n%4*100/3+'% '+(n>>2)*100/3+'%';d.append(f)}
   d.append(text);
+  if(role!=='user'&&text)d.append(actions(text));
   $('chat').append(d);$('chat').scrollTop=1e9;
   return d;
+}
+const ICON={
+  copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  ok:'<path d="M5 12.5l4.5 4.5L19 7"/>',
+  up:'<path d="M7 11v9H4v-9zM7 11l4-7c1.6 0 2.6 1.1 2.3 2.7L12.8 9H19a2 2 0 0 1 2 2.3l-1 6.4a2 2 0 0 1-2 1.8H7"/>',
+  say:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/>',
+  share:'<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="M8.2 10.8l6.6-3.6M8.2 13.2l6.6 3.6"/>'
+};
+const svg=n=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[n]+'</svg>';
+function copyText(t){
+  try{if(navigator.clipboard)return navigator.clipboard.writeText(t)}catch(e){}
+  const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();
+  try{document.execCommand('copy')}catch(e){}a.remove();return Promise.resolve();
+}
+function actions(text){
+  const bar=document.createElement('div');bar.className='acts';
+  const mk=(icon,label,fn,cls)=>{const b=document.createElement('button');b.type='button';b.innerHTML=svg(icon);b.setAttribute('aria-label',label);b.title=label;if(cls)b.className=cls;b.onclick=e=>{e.stopPropagation();fn(b)};bar.append(b);return b};
+  mk('copy','Copy',b=>{copyText(text);b.innerHTML=svg('ok');setTimeout(()=>b.innerHTML=svg('copy'),1500)});
+  const up=mk('up','Good reply',()=>{up.classList.toggle('on');down.classList.remove('on')});
+  const down=mk('up','Bad reply',()=>{down.classList.toggle('on');up.classList.remove('on')},'dn');
+  mk('say','Read aloud',()=>{
+    if(!window.speechSynthesis)return;
+    if(speechSynthesis.speaking){speechSynthesis.cancel();return}
+    stopRec();const u=new SpeechSynthesisUtterance(text);u.lang=$('lang').value;
+    const v=speechSynthesis.getVoices().find(v=>v.name===$('voice').value);if(v)u.voice=v;
+    u.onend=u.onerror=resume;speechSynthesis.speak(u);
+  });
+  mk('share','Share',()=>{if(window.NovaNative&&NovaNative.share)NovaNative.share(text);else copyText(text)});
+  return bar;
 }
 function render(){
   $('chat').innerHTML='';
@@ -282,6 +318,10 @@ function native(provider,model,body){
     NovaNative.call(id,provider,model,JSON.stringify(body));
   });
 }
+function fail(provider,r){
+  let detail='';try{const j=JSON.parse(r.text);detail=String((j.error&&(j.error.message||j.error))||'').slice(0,140)}catch(e){}
+  const e=Error(provider+' '+r.status);e.provider=provider;e.status=r.status;e.detail=detail;return e;
+}
 async function viaOpenAIStyle(provider,model,messages,img){
   const msgs=messages.map(m=>({role:m.role,content:m.content}));
   if(img){
@@ -289,7 +329,7 @@ async function viaOpenAIStyle(provider,model,messages,img){
     last.content=[{type:'text',text:last.content},{type:'image_url',image_url:{url:img}}];
   }
   const r=await native(provider,model,{model,max_tokens:1000,temperature:.7,messages:[{role:'system',content:SYS},...msgs]});
-  if(r.status!==200)throw Error(provider+' '+r.status);
+  if(r.status!==200)throw fail(provider,r);
   return JSON.parse(r.text).choices[0].message.content||'';
 }
 const viaGroq=(m,img)=>viaOpenAIStyle('groq',img?GROQ_VISION:GROQ_TEXT,m,img);
@@ -300,14 +340,14 @@ async function viaAnthropic(messages,img){
     last.content=[{type:'image',source:{type:'base64',media_type:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}},{type:'text',text:last.content}];
   }
   const r=await native('anthropic',CONN.anthropic.model,{model:CONN.anthropic.model,max_tokens:1000,system:SYS,messages:msgs});
-  if(r.status!==200)throw Error('anthropic '+r.status);
+  if(r.status!==200)throw fail('anthropic',r);
   return JSON.parse(r.text).content.map(c=>c.text||'').join('');
 }
 async function viaGemini(messages,img){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   if(img)contents[contents.length-1].parts.unshift({inlineData:{mimeType:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}});
   const r=await native('gemini',GEMINI,{systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:1000,temperature:.7,thinkingConfig:{thinkingBudget:0}}});
-  if(r.status!==200)throw Error('gemini '+r.status);
+  if(r.status!==200)throw fail('gemini',r);
   const parts=JSON.parse(r.text).candidates[0].content.parts;
   return parts.map(p=>p.text||'').join('');
 }
@@ -323,11 +363,30 @@ async function ask(history,img){
   const order=img?[viaGemini,viaGroq]:[viaGroq,viaGemini];
   const brain=getBrain();
   if(brain!=='auto'&&CONN[brain])order.unshift(viaConn(brain));
-  let err;
+  const fails=[];
   for(const f of order){
-    try{const t=await f(messages,img);if(t&&t.trim())return t}catch(e){err=e;if(e.message==='no-native')break}
+    try{const t=await f(messages,img);if(t&&t.trim())return t}
+    catch(e){if(e.message==='no-native')throw e;fails.push(e)}
   }
-  throw err||Error('empty');
+  const e=Error(fails.map(f=>f.message).join(' | ')||'empty');e.fails=fails;throw e;
+}
+function nameOf(id){return (CONN[id]||KEYONLY[id]||{name:id}).name}
+function why(f){
+  if(f.status===0)return 'no internet connection (or blocked)';
+  if(f.status===401&&!f.detail)return 'no key saved';
+  if(f.status===401||f.status===403)return 'key rejected';
+  if(f.status===400)return 'request refused (check the key)';
+  if(f.status===404)return 'model not found';
+  if(f.status===429)return 'rate limit, try again soon';
+  if(f.status>=500)return 'server busy';
+  return 'error '+f.status;
+}
+function explain(e){
+  if(e.message==='no-native')return '[shocked] AI replies work inside the Nova Android app. Time, timer, call and YouTube commands still work here.';
+  const f=e.fails||[];
+  if(f.length&&f.every(x=>x.status===401&&!x.detail))return '[sad] I need an API key first. Open Settings, then Connectors, and connect Groq or Gemini.';
+  if(!f.length)return '[shocked] I got an empty answer. Please try again.';
+  return '[shocked] I could not get an answer.\n'+f.map(x=>'• '+nameOf(x.provider)+': '+why(x)+(x.detail?' - '+x.detail:'')).join('\n');
 }
 
 /* ---------- Settings: AI brain, APKs, Connectors (Android app only) ---------- */
@@ -431,7 +490,7 @@ function reply(text,link,chat=chats[cur]){
   chat.push({role:'assistant',text:link?text+' '+link:text,mood});
   if(chat===chats[cur]){
     const d=add('assistant',text,null,mood);
-    if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.textContent=' 👉 Open';d.append(a)}
+    if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.textContent=' 👉 Open';const bar=d.querySelector('.acts');bar?bar.before(a):d.append(a)}
   }
   say(text);
 }
@@ -456,7 +515,7 @@ async function send(q){
   if(c)return reply(c.text,c.link);
   busy=true;const t=++turn;$('status').textContent='Thinking…';
   try{const a=await ask(chat,img);if(t===turn)reply(a,null,chat)}
-  catch(e){reply(/\b401\b/.test(e.message)?'[sad] I need an API key first. Open Settings, then Connectors, and connect Groq or Gemini.':e.message==='no-native'?'[shocked] AI replies work inside the Nova Android app. Time, timer, call and YouTube commands still work here.':'[shocked] I could not reach the AI right now. Please check your internet connection and try again.',null,chat)}
+  catch(e){reply(explain(e),null,chat)}
   busy=false;
 }
 
