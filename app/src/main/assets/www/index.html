@@ -746,7 +746,7 @@ function reply(text,link,chat=chats[cur]){
     const d=add('assistant',text,null,mood);
     if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.textContent=' 👉 Open';const bar=d.querySelector('.acts');bar?bar.before(a):d.append(a)}
   }
-  say(text);
+  try{say(text)}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
 }
 
 async function send(q){
@@ -770,8 +770,10 @@ async function send(q){
   /* Messages sent while Nova is still answering wait in line, so you can keep typing. */
   chain=chain.then(async()=>{
     const t=++turn;$('status').textContent='Thinking…';
-    try{const a=await ask(chat,img);if(t===turn)reply(a,null,chat)}
-    catch(e){reply(explain(e),null,chat)}
+    /* Only a failed AI call is shown as an error. A problem while showing or speaking the answer must never add a fake error bubble. */
+    let a;
+    try{a=await ask(chat,img)}catch(e){a=explain(e)}
+    if(t===turn)try{reply(a,null,chat)}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
   }).then(done,done);
 }
 
