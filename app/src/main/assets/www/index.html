@@ -569,8 +569,8 @@ function openConn(id){
   $('cfHelp').textContent=c.help+' It is stored encrypted on this phone.';
   const comp=isCompat(id);
   $('cfLink').hidden=!c.link;if(c.link)$('cfLink').href=c.link;
-  $('cfUrl').hidden=$('cfModel').hidden=!comp;
-  $('cfUrl').value=comp?((compat[id]&&compat[id].url)||c.url||''):'';$('cfModel').value=comp?modelOf(id):'';
+  $('cfUrl').hidden=!comp;$('cfModel').hidden=!!KEYONLY[id];
+  $('cfUrl').value=comp?((compat[id]&&compat[id].url)||c.url||''):'';$('cfModel').value=KEYONLY[id]?'':modelOf(id);
   $('cfPreset').hidden=!isCustom(id);$('cfPreset').value='';$('cfModels').innerHTML='';
   $('cfKey').value='';$('cfMsg').textContent=ok?(comp?'Already connected. Change the model and tap Save, or paste a new key to replace it.':'Already connected. Paste a new key to replace it.'):'';
   $('cfSave').textContent=ok?(comp?'Save':'Replace key'):'Connect';
@@ -580,13 +580,30 @@ function openConn(id){
   $('connForm').hidden=false;
 }
 function afterConn(){loadConnected();fillBrain();drawConns();$('connForm').hidden=true}
+/* OpenRouter's free models change often. Ask for the list and use a free one that answers today. */
+async function freeOpenRouter(){
+  const lr=await native('models','openrouter',{});
+  if(lr.status!==200)return null;
+  let arr=[];try{arr=JSON.parse(lr.text).data||[]}catch(e){}
+  const free=arr.filter(m=>m&&m.id&&(/:free$/.test(m.id)||(m.pricing&&+m.pricing.prompt===0&&+m.pricing.completion===0)))
+    .map(m=>m.id).filter(n=>!/embed|whisper|tts|image|guard|moderation/i.test(n));
+  const pri=n=>{const i=['llama','gpt-oss','gemma','qwen','deepseek','mistral'].findIndex(w=>n.includes(w));return i<0?9:i};
+  free.sort((a,b)=>pri(a)-pri(b));
+  for(const m of free.slice(0,4)){
+    const r=await native('openrouter',m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    if(r.status===200){try{localStorage.setItem('model:openrouter',m)}catch(e){}r.model=m;return r}
+  }
+  return null;
+}
 async function testKey(id){
   try{
     const c=CONN[id];
     if(id==='gemini')return await geminiRun({contents:[{role:'user',parts:[{text:'hi'}]}],generationConfig:{maxOutputTokens:64}});
     if(id==='anthropic')return await native('anthropic',modelOf(id),{model:modelOf(id),max_tokens:5,messages:[{role:'user',content:'hi'}]});
     const m=id==='groq'?(modelPref('groq')||GROQ_TEXT):modelOf(id);
-    return await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    const r=await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    if(id==='openrouter'&&!modelPref('openrouter')&&(r.status===404||r.status===400)){const f=await freeOpenRouter();if(f)return f}
+    return r;
   }catch(e){return{status:0,text:'{}'}}
 }
 $('cfSave').onclick=async()=>{
@@ -594,7 +611,7 @@ $('cfSave').onclick=async()=>{
   if(!window.NovaNative){msg('Connectors work inside the Nova Android app.');return}
   const k=cleanKey($('cfKey').value);
   let id=connId,note='',switched=false;
-  const keepKey=!k&&isCompat(id)&&connected.includes(id);   /* only changing the model of a saved connection */
+  const keepKey=!k&&!KEYONLY[id]&&connected.includes(id);   /* only changing the model of a saved connection */
   if(!keepKey&&k.length<8){msg('That key looks too short.');return}
   const det=(isCustom(id)||keepKey)?'':detectProvider(k);
   if(det&&det!==id){note='That looks like a '+nameOf(det)+' key, so I connected it to '+nameOf(det)+'. ';id=connId=det;switched=true;$('cfTitle').textContent='Connect '+nameOf(id)}
@@ -607,7 +624,11 @@ $('cfSave').onclick=async()=>{
     try{localStorage.setItem('model:'+id,m)}catch(e){}
     const pi=$('cfPreset').value,name=(pi!==''&&PRESETS[+pi])?PRESETS[+pi][0]:((compat[id]&&compat[id].n)||'');
     payload=JSON.stringify({u,m,k,n:name});
-  }else if(k.length<10){msg('That key looks too short.');return}
+  }else{
+    if(!keepKey&&k.length<10){msg('That key looks too short.');return}
+    const m=$('cfModel').value.trim();
+    if(!switched&&!KEYONLY[id])try{m&&m!==CONN[id].model?localStorage.setItem('model:'+id,m):localStorage.removeItem('model:'+id)}catch(e){}
+  }
   if(!keepKey&&NovaNative.connectorSet(id,payload)!=='ok'){msg('Could not save the key.');return}
   $('cfKey').value='';$('cfSave').disabled=true;msg(note+'Testing…');
   loadConnected();
@@ -620,7 +641,7 @@ $('cfSave').onclick=async()=>{
   if(r.status===0){msg(note+'Saved, but I could not reach the internet to test it. Check your connection.');loadConnected();fillBrain();drawConns();return}
   let detail='';try{const j=JSON.parse(r.text);detail=String((j.error&&(j.error.message||j.error))||j.message||'').slice(0,160)}catch(e){}
   /* A wrong model name looks like a failed key. Ask the service for its models: if that works, the key is fine. */
-  if(isCompat(id)&&(r.status===404||r.status===400||r.status===422)){
+  if(!KEYONLY[id]&&(r.status===404||r.status===400||r.status===422)){
     const names=await listModels(id);
     if(names&&names.length){
       $('cfModels').innerHTML='';names.forEach(n=>$('cfModels').append(new Option(n)));
