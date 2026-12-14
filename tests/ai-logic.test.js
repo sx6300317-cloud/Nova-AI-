@@ -199,5 +199,17 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   out = await t.ask([{ role: 'user', text: 'hi' }]);
   assert.strictEqual(out, '[happy] gemini first');
 
+
+  // free OpenRouter model is busy (429) -> another free model answers and is remembered
+  const setPrefs = [];
+  t = run((p, b, model) => {
+    if (p === 'models') return [200, { data: [{ id: 'a/busy:free', pricing: { prompt: '0', completion: '0' } }, { id: 'meta-llama/ok:free', pricing: { prompt: '0', completion: '0' } }, { id: 'paid/x', pricing: { prompt: '1', completion: '1' } }] }];
+    if (p === 'openrouter') return model === 'meta-llama/ok:free' ? groqOK('[happy] free one') : [429, { error: { message: 'Provider returned error' } }];
+    return [401, {}];
+  }, { brain: 'openrouter', connected: ['openrouter'], prefs: { 'model:openrouter': 'a/busy:free' } });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[happy] free one');
+  assert.strictEqual(t.calls.filter(c => c.provider === 'openrouter').at(-1).b.model, 'meta-llama/ok:free');
+
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

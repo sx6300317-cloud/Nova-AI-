@@ -474,8 +474,33 @@ async function viaGemini(messages,img){
   const parts=(cand&&cand[0]&&cand[0].content&&cand[0].content.parts)||[];
   return parts.filter(p=>!p.thought).map(p=>p.text||'').join('');
 }
+let orFree=null;
+async function openRouterFreeList(){
+  if(orFree&&orFree.length)return orFree;
+  const lr=await native('models','openrouter',{});
+  if(lr.status!==200)return [];
+  let arr=[];try{arr=JSON.parse(lr.text).data||[]}catch(e){}
+  const pri=n=>{const i=['llama','gpt-oss','gemma','qwen','deepseek','mistral'].findIndex(w=>n.includes(w));return i<0?9:i};
+  orFree=arr.filter(m=>m&&m.id&&(/:free$/.test(m.id)||(m.pricing&&+m.pricing.prompt===0&&+m.pricing.completion===0)))
+    .map(m=>m.id).filter(n=>!/embed|whisper|tts|image|guard|moderation/i.test(n)).sort((x,y)=>pri(x)-pri(y));
+  return orFree;
+}
+const RETRY=[404,429,500,502,503];
 function viaConn(id){
   const c=CONN[id];
+  if(id==='openrouter')return async(m,img)=>{
+    /* Free models are often busy or retired. If the free one fails, try other free ones and keep the one that answers. */
+    const first=modelOf(id);
+    try{return await viaOpenAIStyle(id,first,m,img)}catch(e){
+      if(!/:free$/.test(first)||!RETRY.includes(e.status))throw e;
+      let last=e;
+      for(const n of (await openRouterFreeList()).filter(x=>x!==first).slice(0,4)){
+        try{const t=await viaOpenAIStyle(id,n,m,img);try{localStorage.setItem('model:openrouter',n)}catch(_){}return t}
+        catch(e2){last=e2;if(!RETRY.includes(e2.status))break}
+      }
+      throw last;
+    }
+  };
   return c.style==='an'?viaAnthropic:(m,img)=>viaOpenAIStyle(id,modelOf(id),m,img);
 }
 async function ask(history,img){
@@ -519,7 +544,8 @@ function explain(e){
   const f=e.fails||[];
   if(f.length&&f.every(x=>x.status===401&&!x.detail))return '[sad] I need an API key first. Open Settings, then Connectors, and connect Groq or Gemini.';
   if(!f.length)return '[shocked] I got an empty answer. Please try again.';
-  return '[shocked] I could not get an answer.\n'+f.map(x=>'• '+nameOf(x.provider)+': '+why(x)+(x.detail?' - '+x.detail:'')).join('\n');
+  const tip=f.some(x=>x.status===429)&&f.some(x=>x.status===401&&!x.detail)?'\nTip: free OpenRouter models are often busy. A free Groq or Google AI Studio key (Settings, Connectors) gives steadier answers.':'';
+  return '[shocked] I could not get an answer.\n'+f.map(x=>'• '+nameOf(x.provider)+': '+why(x)+(x.detail?' - '+x.detail:'')).join('\n')+tip;
 }
 
 /* ---------- Settings: AI brain, APKs, Connectors (Android app only) ---------- */
@@ -582,14 +608,7 @@ function openConn(id){
 function afterConn(){loadConnected();fillBrain();drawConns();$('connForm').hidden=true}
 /* OpenRouter's free models change often. Ask for the list and use a free one that answers today. */
 async function freeOpenRouter(){
-  const lr=await native('models','openrouter',{});
-  if(lr.status!==200)return null;
-  let arr=[];try{arr=JSON.parse(lr.text).data||[]}catch(e){}
-  const free=arr.filter(m=>m&&m.id&&(/:free$/.test(m.id)||(m.pricing&&+m.pricing.prompt===0&&+m.pricing.completion===0)))
-    .map(m=>m.id).filter(n=>!/embed|whisper|tts|image|guard|moderation/i.test(n));
-  const pri=n=>{const i=['llama','gpt-oss','gemma','qwen','deepseek','mistral'].findIndex(w=>n.includes(w));return i<0?9:i};
-  free.sort((a,b)=>pri(a)-pri(b));
-  for(const m of free.slice(0,4)){
+  for(const m of (await openRouterFreeList()).slice(0,4)){
     const r=await native('openrouter',m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
     if(r.status===200){try{localStorage.setItem('model:openrouter',m)}catch(e){}r.model=m;return r}
   }
