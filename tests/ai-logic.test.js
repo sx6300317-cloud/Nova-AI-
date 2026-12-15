@@ -211,5 +211,24 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.strictEqual(out, '[happy] free one');
   assert.strictEqual(t.calls.filter(c => c.provider === 'openrouter').at(-1).b.model, 'meta-llama/ok:free');
 
+
+  // picture + OpenRouter: only picture-capable free models are tried
+  t = run((p, b, model) => {
+    if (p === 'models') return [200, { data: [
+      { id: 'text/only:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'] } },
+      { id: 'vis/eyes:free', pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text', 'image'] } }] }];
+    if (p === 'openrouter') return model === 'vis/eyes:free' ? groqOK('[happy] I see it') : [404, { error: { message: 'no endpoints support image input' } }];
+    return [401, {}];
+  }, { brain: 'openrouter', connected: ['openrouter'], prefs: { 'model:openrouter': 'text/only:free' } });
+  out = await t.ask([{ role: 'user', text: 'what is this' }], 'data:image/jpeg;base64,QUJD');
+  assert.strictEqual(out, '[happy] I see it');
+
+  // nobody can see the picture -> the text part is still answered, with a note for the AI
+  let seen = '';
+  const t2 = run((p, b) => { if (p === 'groq' && !JSON.stringify(b).includes('image_url')) { seen = JSON.stringify(b); return groqOK('[sad] cannot see'); } return [400, {}]; });
+  out = await t2.ask([{ role: 'user', text: 'what is this' }], 'data:image/jpeg;base64,QUJD');
+  assert.strictEqual(out, '[sad] cannot see');
+  assert.ok(seen.includes('cannot see pictures'));
+
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

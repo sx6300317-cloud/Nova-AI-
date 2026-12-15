@@ -1,12 +1,19 @@
 package ai.nova.app;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -22,6 +29,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,6 +57,21 @@ public class NovaBridge {
 
     private SpeechRecognizer recognizer;
     private int sttGen = 0;
+
+    // Android plays a "tu-dut" beep when listening starts and stops. We silence it while listening.
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION };
+    private final boolean[] beepChanged = new boolean[3];
+    private boolean beepMuted = false;
+    private final Runnable unmuteTask = new Runnable() {
+        @Override public void run() { setBeepMuted(false); }
+    };
+
+    // The phone's own text-to-speech engine, so every installed voice (also Bengali) can be listed and chosen.
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private int ttsSeq = 0;
+    private final Map<String, Voice> ttsVoices = new HashMap<>();
 
     NovaBridge(MainActivity act, WebView web) {
         this.act = act;
@@ -213,6 +241,42 @@ public class NovaBridge {
         runJs("window.__novaDone&&window.__novaDone('" + id + "'," + status + ",'" + b64 + "')");
     }
 
+    // ------------------------------------------------------------------ silence the listening beep
+
+    private void setBeepMuted(boolean mute) {
+        if (mute == beepMuted) return;
+        AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        for (int i = 0; i < beepStreams.length; i++) {
+            try {
+                if (mute) {
+                    beepChanged[i] = !am.isStreamMute(beepStreams[i]); // never touch a stream the user muted
+                    if (beepChanged[i]) am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_MUTE, 0);
+                } else if (beepChanged[i]) {
+                    am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_UNMUTE, 0);
+                    beepChanged[i] = false;
+                }
+            } catch (Exception ignored) {
+                beepChanged[i] = false; // some phones refuse (Do Not Disturb); the beep may still play there
+            }
+        }
+        beepMuted = mute;
+    }
+
+    /** Sound back on shortly after listening ends, so the "stop" beep is also silent. */
+    private void unmuteSoon() {
+        ui.removeCallbacks(unmuteTask);
+        ui.postDelayed(unmuteTask, 700);
+    }
+
+    /** The page calls this right before it speaks, so a quick answer is never muted. */
+    @JavascriptInterface
+    public void audioRestore() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { ui.removeCallbacks(unmuteTask); setBeepMuted(false); }
+        });
+    }
+
     // ------------------------------------------------------------------ speech recognition
 
     @JavascriptInterface
@@ -243,6 +307,8 @@ public class NovaBridge {
             return;
         }
         final int gen = ++sttGen;
+        ui.removeCallbacks(unmuteTask);
+        setBeepMuted(true);
         recognizer = SpeechRecognizer.createSpeechRecognizer(act);
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { }
@@ -257,6 +323,7 @@ public class NovaBridge {
                 if (gen != sttGen) return;
                 ArrayList<String> list = results == null ? null
                         : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                unmuteSoon();
                 if (list != null && !list.isEmpty()) stt("result", list.get(0));
                 stt("end", "");
             }
@@ -276,6 +343,7 @@ public class NovaBridge {
                     default:
                         code = "aborted";
                 }
+                unmuteSoon();
                 stt("error", code);
                 stt("end", "");
             }
@@ -285,6 +353,9 @@ public class NovaBridge {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, (lang == null || lang.isEmpty()) ? "en-US" : lang);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        // Wait a little longer before deciding you finished talking, so short pauses do not cut you off.
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         recognizer.startListening(i);
     }
 
@@ -297,7 +368,116 @@ public class NovaBridge {
             try { recognizer.destroy(); } catch (Exception ignored) { }
             recognizer = null;
         }
+        if (wasActive) unmuteSoon();
         if (notify && wasActive) stt("end", "");
+    }
+
+    // ------------------------------------------------------------------ voices (text-to-speech)
+
+    @JavascriptInterface
+    public void ttsInit() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (tts != null) { if (ttsReady) pushVoices(); return; }
+                try {
+                    tts = new TextToSpeech(act.getApplicationContext(), new TextToSpeech.OnInitListener() {
+                        @Override public void onInit(int status) {
+                            if (status != TextToSpeech.SUCCESS) {
+                                tts = null;
+                                runJs("window.__novaTTS&&window.__novaTTS('unavailable','')");
+                                return;
+                            }
+                            ttsReady = true;
+                            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                                @Override public void onStart(String utteranceId) { }
+                                @Override public void onDone(String utteranceId) { ttsEvent("done", utteranceId); }
+                                @Override public void onError(String utteranceId) { ttsEvent("error", utteranceId); }
+                            });
+                            pushVoices();
+                        }
+                    });
+                } catch (Exception e) {
+                    tts = null;
+                    runJs("window.__novaTTS&&window.__novaTTS('unavailable','')");
+                }
+            }
+        });
+    }
+
+    private void ttsEvent(String type, String utteranceId) {
+        // only the newest sentence reports back; a stopped or replaced one stays quiet
+        if (utteranceId != null && utteranceId.equals("n" + ttsSeq)) {
+            runJs("window.__novaTTS&&window.__novaTTS('" + type + "','')");
+        }
+    }
+
+    private void pushVoices() {
+        JSONArray arr = new JSONArray();
+        try {
+            Set<Voice> all = tts.getVoices();
+            ttsVoices.clear();
+            if (all != null) {
+                ArrayList<Voice> list = new ArrayList<>(all);
+                Collections.sort(list, new Comparator<Voice>() {
+                    @Override public int compare(Voice a, Voice b) { return a.getName().compareTo(b.getName()); }
+                });
+                Map<String, Integer> count = new HashMap<>();
+                for (Voice v : list) {
+                    if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                    String tag = v.getLocale().toLanguageTag();
+                    Integer n = count.get(tag);
+                    n = (n == null) ? 1 : n + 1;
+                    count.put(tag, n);
+                    JSONObject o = new JSONObject();
+                    o.put("name", v.getName());
+                    o.put("lang", tag);
+                    o.put("label", v.getLocale().getDisplayName() + " · Voice " + n
+                            + (v.isNetworkConnectionRequired() ? " (online)" : ""));
+                    arr.put(o);
+                    ttsVoices.put(v.getName(), v);
+                }
+            }
+        } catch (Exception ignored) { }
+        runJs("window.__novaTTS&&window.__novaTTS('voices'," + JSONObject.quote(arr.toString()) + ")");
+    }
+
+    @JavascriptInterface
+    public void ttsSpeak(final String text, final String voiceName, final String lang,
+                         final double rate, final double pitch, final double volume) {
+        if (text == null || text.isEmpty()) return;
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (tts == null || !ttsReady) { runJs("window.__novaTTS&&window.__novaTTS('error','')"); return; }
+                ui.removeCallbacks(unmuteTask);
+                setBeepMuted(false);
+                try {
+                    Voice v = (voiceName == null || voiceName.isEmpty()) ? null : ttsVoices.get(voiceName);
+                    if (v != null) tts.setVoice(v);
+                    else if (lang != null && !lang.isEmpty()) tts.setLanguage(Locale.forLanguageTag(lang));
+                    tts.setSpeechRate((float) Math.max(0.3, Math.min(3.0, rate)));
+                    tts.setPitch((float) Math.max(0.1, Math.min(2.0, pitch)));
+                    Bundle params = new Bundle();
+                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, (float) Math.max(0.0, Math.min(1.0, volume)));
+                    String uid = "n" + (++ttsSeq);
+                    String t = text.length() > 3900 ? text.substring(0, 3900) : text;
+                    if (tts.speak(t, TextToSpeech.QUEUE_FLUSH, params, uid) != TextToSpeech.SUCCESS) {
+                        runJs("window.__novaTTS&&window.__novaTTS('error','')");
+                    }
+                } catch (Exception e) {
+                    runJs("window.__novaTTS&&window.__novaTTS('error','')");
+                }
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void ttsStop() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                ttsSeq++;
+                if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            }
+        });
     }
 
     private void stt(String type, String data) {
@@ -502,6 +682,9 @@ public class NovaBridge {
 
     void shutdown() {
         stopStt(false);
+        ui.removeCallbacks(unmuteTask);
+        setBeepMuted(false);
+        if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { } tts = null; }
         pool.shutdownNow();
     }
 }

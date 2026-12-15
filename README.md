@@ -21,7 +21,7 @@ Nova is a chat + voice assistant. This repo turns `nova-ai.html` into an install
 - **Gemini**: Google retires models often, so Nova tries the free ones in turn (and asks Google for its list) and remembers the one that works.
 - **Any model**: Settings > AI brain > pick an AI, then "Show all models of this AI" lists every model your key can use. Type or tap one. Custom AI (up to 4) has one-tap presets for DeepSeek, Together, xAI Grok, Perplexity, Fireworks, SambaNova, Cohere, Moonshot, Qwen, Z.ai and Hyperbolic, or any other OpenAI-compatible address. A wrong model name shows the real list so you can pick the right one.
 - **Character**: Settings > Character > Change image (cropped to a square, kept on the phone). Reset brings back the original face.
-- **Voice**: Settings > Voice (voices for the chosen language), Voice style (Natural, Deep, Soft, Bright, Child-like, Fast, Slow) and Test voice.
+- **Voice**: Settings > Voice lists every voice installed on the phone (also Bengali) from its own text-to-speech engine, with Voice style, Speed, Pitch and Volume. The "tu-dut" listening beep is silenced. The waveform button starts hands-free live talk: speak, pause, Nova answers, then listens again.
   Speed, Pitch and Volume sliders fine-tune it. The speaker button under each reply reads it aloud. Language, voice and style are remembered.
 
 ## Get the APK (no Android Studio needed)

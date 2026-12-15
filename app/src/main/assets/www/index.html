@@ -231,6 +231,26 @@ window.__novaSTT=(type,data)=>{
   else if(type==='end'){curSR=null;r.onend&&r.onend()}
 };
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition||(window.NovaNative&&NativeSR);
+
+/* Voice output. In the Android app the phone's own text-to-speech is used, so every installed voice (also Bengali) shows up in Settings.
+   In a browser the built-in speech is used instead. */
+class Utt{constructor(t){this.text=t;this.lang='';this.voice=null;this.pitch=1;this.rate=1;this.volume=1;this.onend=null;this.onerror=null}}
+const nativeSynth={
+  _v:[],_cur:null,speaking:false,onvoiceschanged:null,
+  getVoices(){return this._v},
+  cancel(){this._cur=null;this.speaking=false;try{NovaNative.ttsStop()}catch(e){}},
+  speak(u){this._cur=u;this.speaking=true;NovaNative.ttsSpeak(u.text,u.voice?u.voice.name:'',u.lang||'',u.rate,u.pitch,u.volume)}
+};
+let synth=window.NovaNative&&NovaNative.ttsInit?nativeSynth:window.speechSynthesis;
+const makeUtt=t=>synth===nativeSynth?new Utt(t):new SpeechSynthesisUtterance(t);
+window.__novaTTS=(type,data)=>{
+  if(type==='voices'){try{nativeSynth._v=JSON.parse(data)}catch(e){}nativeSynth.onvoiceschanged&&nativeSynth.onvoiceschanged();return}
+  if(type==='unavailable'){synth=window.speechSynthesis;if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}return}
+  const u=nativeSynth._cur;nativeSynth._cur=null;nativeSynth.speaking=false;
+  const f=u&&(type==='done'?u.onend:u.onerror);if(f)f();
+};
+if(synth===nativeSynth)try{NovaNative.ttsInit()}catch(e){synth=window.speechSynthesis}
+
 let files=[],tab='chat',tasks=[],timers=[],chats=[[]],cur=0,photo=null,rec=null,mode='',stream=null,muted=false,busy=false,turn=0,pendingN=0,chain=Promise.resolve();
 
 /* sprite cells, left to right, top to bottom */
@@ -271,8 +291,8 @@ function actions(text){
   const up=mk('up','Good reply',()=>{up.classList.toggle('on');down.classList.remove('on')});
   const down=mk('up','Bad reply',()=>{down.classList.toggle('on');up.classList.remove('on')},'dn');
   mk('say','Read aloud',b=>{
-    if(!window.speechSynthesis)return;
-    if(speechSynthesis.speaking){speechSynthesis.cancel();b.classList.remove('on');return}
+    if(!synth)return;
+    if(synth.speaking){synth.cancel();b.classList.remove('on');return}
     stopRec();b.classList.add('on');
     speakText(text,()=>{b.classList.remove('on');resume()});
   });
@@ -476,27 +496,32 @@ async function viaGemini(messages,img){
 }
 let orFree=null;
 async function openRouterFreeList(){
-  if(orFree&&orFree.length)return orFree;
+  if(orFree&&orFree.text.length)return orFree;
   const lr=await native('models','openrouter',{});
-  if(lr.status!==200)return [];
+  if(lr.status!==200)return {text:[],vision:[]};
   let arr=[];try{arr=JSON.parse(lr.text).data||[]}catch(e){}
   const pri=n=>{const i=['llama','gpt-oss','gemma','qwen','deepseek','mistral'].findIndex(w=>n.includes(w));return i<0?9:i};
-  orFree=arr.filter(m=>m&&m.id&&(/:free$/.test(m.id)||(m.pricing&&+m.pricing.prompt===0&&+m.pricing.completion===0)))
-    .map(m=>m.id).filter(n=>!/embed|whisper|tts|image|guard|moderation/i.test(n)).sort((x,y)=>pri(x)-pri(y));
+  const free=arr.filter(m=>m&&m.id&&(/:free$/.test(m.id)||(m.pricing&&+m.pricing.prompt===0&&+m.pricing.completion===0))&&!/embed|whisper|tts|image|guard|moderation/i.test(m.id));
+  const names=l=>l.map(m=>m.id).sort((x,y)=>pri(x)-pri(y));
+  const sees=m=>!!(m.architecture&&(m.architecture.input_modalities||[]).includes('image'));
+  orFree={text:names(free),vision:names(free.filter(sees))};
   return orFree;
 }
 const RETRY=[404,429,500,502,503];
 function viaConn(id){
   const c=CONN[id];
   if(id==='openrouter')return async(m,img)=>{
-    /* Free models are often busy or retired. If the free one fails, try other free ones and keep the one that answers. */
+    /* Free models are often busy or retired, and most cannot see pictures.
+       If the current one fails, try other free ones (picture-capable ones when a picture is attached). */
     const first=modelOf(id);
     try{return await viaOpenAIStyle(id,first,m,img)}catch(e){
-      if(!/:free$/.test(first)||!RETRY.includes(e.status))throw e;
+      const retry=RETRY.includes(e.status)||(img&&(e.status===400||e.status===422));
+      if(!retry||!(/:free$/.test(first)||img))throw e;
+      const L=await openRouterFreeList();
       let last=e;
-      for(const n of (await openRouterFreeList()).filter(x=>x!==first).slice(0,4)){
-        try{const t=await viaOpenAIStyle(id,n,m,img);try{localStorage.setItem('model:openrouter',n)}catch(_){}return t}
-        catch(e2){last=e2;if(!RETRY.includes(e2.status))break}
+      for(const n of (img?L.vision:L.text).filter(x=>x!==first).slice(0,4)){
+        try{const t=await viaOpenAIStyle(id,n,m,img);if(!img)try{localStorage.setItem('model:openrouter',n)}catch(_){}return t}
+        catch(e2){last=e2;if(!(RETRY.includes(e2.status)||e2.status===400||e2.status===422))break}
       }
       throw last;
     }
@@ -523,6 +548,15 @@ async function ask(history,img){
       if(e.message==='no-native')throw e;
       if(!e.provider)e.provider=id;
       fails.push(e);
+    }
+  }
+  if(img){
+    /* No connected AI could read the picture. Answer the text and say so, instead of showing only errors. */
+    const plain=messages.map((m,i)=>i===messages.length-1?{...m,content:m.content+'\n[A picture was attached, but this AI cannot see pictures. Say so briefly, then help with the rest.]'}:m);
+    const usable=new Set(fails.filter(x=>![401,403,0].includes(x.status)).map(x=>x.provider));   /* skip AIs with a bad key or no internet */
+    for(const [id,f] of order){
+      if(!usable.has(id))continue;
+      try{const t=await f(plain,null);if(t&&t.trim())return t}catch(e){}
     }
   }
   const e=Error(fails.map(f=>f.message).join(' | ')||'empty');e.fails=fails;throw e;
@@ -608,7 +642,7 @@ function openConn(id){
 function afterConn(){loadConnected();fillBrain();drawConns();$('connForm').hidden=true}
 /* OpenRouter's free models change often. Ask for the list and use a free one that answers today. */
 async function freeOpenRouter(){
-  for(const m of (await openRouterFreeList()).slice(0,4)){
+  for(const m of (await openRouterFreeList()).text.slice(0,4)){
     const r=await native('openrouter',m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
     if(r.status===200){try{localStorage.setItem('model:openrouter',m)}catch(e){}r.model=m;return r}
   }
@@ -730,7 +764,7 @@ const _openPrefs=()=>{loadConnected();fillBrain();drawConns();loadApks()};
 
 let lit=0;
 setInterval(()=>{
-  const talking=!!window.speechSynthesis?.speaking;
+  const talking=!!synth?.speaking;
   document.body.classList.toggle('glow',busy||talking||Date.now()<lit);
   if(busy||talking||rec&&mode!=='wake')active=Date.now();
   setFace(busy?'thinking':talking?mood:rec&&mode!=='wake'?'curious':Date.now()-active>60000?'sleepy':mood);
@@ -779,22 +813,23 @@ async function send(q){
 
 function say(text){
   $('cap').textContent=text;
-  if(!window.speechSynthesis||!$('speak').checked){resume();return}
-  speechSynthesis.cancel();stopRec();
+  if(!synth||!$('speak').checked){resume();return}
+  synth.cancel();stopRec();
   $('status').textContent='Speaking…';
   speakText(text,resume);
 }
 /* Voice styles change pitch and speed, so there are always several voices to pick from, even if the phone has only one. */
 const VSTYLES={natural:[1,1],deep:[.6,.92],soft:[1.1,.85],bright:[1.35,1.05],child:[1.7,1.1],fast:[1,1.35],slow:[1,.75]};
 function speakText(text,done){
-  const u=new SpeechSynthesisUtterance(text);
+  try{window.NovaNative&&NovaNative.audioRestore&&NovaNative.audioRestore()}catch(e){}
+  const u=makeUtt(text);
   u.lang=$('lang').value;
-  const v=speechSynthesis.getVoices().find(v=>v.name===$('voice').value);
+  const v=synth.getVoices().find(v=>v.name===$('voice').value);
   if(v){u.voice=v;u.lang=v.lang}
   const st=VSTYLES[$('vstyle').value]||VSTYLES.natural,cl=(x,a,b)=>Math.min(b,Math.max(a,x));
   u.pitch=cl(st[0]*(+$('vpitch').value||1),0.1,2);u.rate=cl(st[1]*(+$('vrate').value||1),0.3,3);u.volume=cl(+$('vvol').value||1,0,1);
   u.onend=u.onerror=done;
-  speechSynthesis.speak(u);
+  synth.speak(u);
 }
 
 /* voice: mode = dictate | live | wake */
@@ -819,7 +854,7 @@ function listen(m){
   if(m==='live')$('status').textContent='Listening…';
 }
 function resume(){
-  if(rec||speechSynthesis?.speaking||busy&&mode==='live')return;
+  if(rec||synth?.speaking||busy&&mode==='live')return;
   if(!$('live').hidden){if(!muted)listen('live')}
   else if($('wake').checked)listen('wake');
 }
@@ -835,8 +870,8 @@ async function share(btn,get){
 $('cam').onclick=()=>share($('cam'),()=>navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}));
 $('scr').onclick=()=>share($('scr'),()=>navigator.mediaDevices.getDisplayMedia({video:true}));
 $('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);muted?(stopRec(),$('status').textContent='Muted'):listen('live')};
-$('orb').onclick=()=>{turn++;busy=false;window.speechSynthesis?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
-$('end').onclick=()=>{$('live').hidden=true;stopRec();stopStream();window.speechSynthesis?.cancel();mode='';resume()};
+$('orb').onclick=()=>{turn++;busy=false;synth?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
+$('end').onclick=()=>{$('live').hidden=true;stopRec();stopStream();synth?.cancel();mode='';resume()};
 $('liveBtn').onclick=()=>$('txt').value.trim()||files.length?send():openLive();
 $('mic').onclick=()=>listen('dictate');
 function typing(){$('liveBtn').innerHTML=$('txt').value.trim()||files.length?SEND:WAVE}
@@ -912,13 +947,13 @@ document.querySelectorAll('.close').forEach(b=>b.onclick=()=>{b.closest('.sheet'
 const getPref=(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}};
 const setPref=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 function fillVoices(){
-  const sel=$('voice');if(!sel||!window.speechSynthesis)return;
+  const sel=$('voice');if(!sel||!synth)return;
   const lang=($('lang').value||'en-US').slice(0,2).toLowerCase();
-  const all=speechSynthesis.getVoices();
+  const all=synth.getVoices();
   const mine=all.filter(v=>v.lang.toLowerCase().replace('_','-').startsWith(lang));
   const list=mine.length?mine:all;
   sel.length=1;
-  list.forEach(v=>sel.add(new Option(v.name+' ('+v.lang+')',v.name)));
+  list.forEach(v=>sel.add(new Option(v.label||(v.name+' ('+v.lang+')'),v.name)));
   const keep=getPref('voice','');
   sel.value=list.some(v=>v.name===keep)?keep:'';
   $('voiceNote').textContent=mine.length||!all.length?'':(lang==='bn'?'No Bengali voice is installed on this phone. Add one in Android Settings, Text-to-speech, then reopen Nova.':'No voice for this language, so all voices are shown.');
@@ -947,8 +982,8 @@ $('faceFile').onchange=()=>{
 };
 $('faceReset').onclick=()=>{try{localStorage.removeItem('faceImg')}catch(e){}applyFace()};
 $('voiceTest').onclick=()=>{
-  if(!window.speechSynthesis)return;
-  speechSynthesis.cancel();
+  if(!synth)return;
+  synth.cancel();
   speakText($('lang').value.startsWith('bn')?'আমি নোভা। আপনার সাথে কথা বলতে পেরে ভালো লাগছে।':'Hi, I am Nova. This is how I sound.',()=>{});
 };
 {
@@ -964,7 +999,7 @@ $('vstyle').onchange=()=>setPref('vstyle',$('vstyle').value);
   el.onchange=()=>{setPref(key,el.value);$('voiceTest').onclick()};
 });
 $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
-if(window.speechSynthesis){speechSynthesis.onvoiceschanged=fillVoices;fillVoices()}
+if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}
 applyFace();
 loadConnected();
 render();
