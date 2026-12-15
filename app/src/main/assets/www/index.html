@@ -122,6 +122,14 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 #modelNote{color:var(--soft);line-height:1.3}
 #modelNote:empty{display:none}
 #prefs label input[type=range]{display:block;width:100%;margin-top:6px}
+
+.site{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding:8px;border:1px solid #0002;border-radius:12px;background:#0000000a}
+.site b{flex:1 0 100%;font-size:13px}
+.site button{border:0;border-radius:999px;padding:7px 12px;background:#12b8a6;color:#fff;font:inherit;font-size:13px}
+.sitePrev{position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;background:#fff}
+.sitePrev div{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#222;color:#fff}
+.sitePrev div button{border:0;border-radius:999px;padding:6px 12px;background:#e5484d;color:#fff;font:inherit}
+.sitePrev iframe{flex:1;border:0;width:100%;background:#fff}
 </style>
 </head>
 <body>
@@ -237,8 +245,9 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition||(window.NovaN
    If Gemini is not available we fall back to the phone's recogniser. */
 let recBadUntil=0;
 const hasGemini=()=>connected.includes('gemini')||builtin.includes('gemini');
+const hasGroq=()=>connected.includes('groq')||builtin.includes('groq');
 const canRec=()=>!!(window.NovaNative&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&(window.AudioContext||window.webkitAudioContext));
-const pickSR=m=>(window.NovaNative&&m!=='wake'&&canRec()&&hasGemini()&&Date.now()>recBadUntil)?RecSR:SR;
+const pickSR=m=>(window.NovaNative&&m!=='wake'&&canRec()&&(hasGemini()||hasGroq())&&Date.now()>recBadUntil)?RecSR:SR;
 function wavOf(chunks,rate){
   let n=0;chunks.forEach(c=>n+=c.length);
   const all=new Float32Array(n);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length});
@@ -271,17 +280,27 @@ class RecSR{
         if(me.dead)return;
         if(!spoke){me.onend&&me.onend();return}
         me.onspeechend&&me.onspeechend();
-        let text='';
-        try{
-          const r=await geminiRun({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:wavOf(chunks,ctx.sampleRate)}},
-            {text:'Write down exactly what is said in this audio, in the language spoken (hint: '+me.lang+'). Output only the words, nothing else. If there is no clear speech, output nothing.'}]}],
-            generationConfig:{maxOutputTokens:600,temperature:0}});
-          if(r.status!==200)throw new Error('http '+r.status);
-          const parts=(JSON.parse(r.text).candidates||[{}])[0].content;
-          text=((parts&&parts.parts)||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();
-        }catch(e){
+        let text='',ok=false;const wav=wavOf(chunks,ctx.sampleRate);
+        if(hasGemini()){
+          try{
+            const r=await geminiRun({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:wav}},
+              {text:'Write down exactly what is said in this audio, in the language spoken (hint: '+me.lang+'). Output only the words, nothing else. If there is no clear speech, output nothing.'}]}],
+              generationConfig:{maxOutputTokens:600,temperature:0}});
+            if(r.status!==200)throw new Error('http '+r.status);
+            const parts=(JSON.parse(r.text).candidates||[{}])[0].content;
+            text=((parts&&parts.parts)||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();ok=true;
+          }catch(e){}
+        }
+        if(!ok&&hasGroq()){
+          try{
+            const r=await native('transcribe','',{wav,lang:(me.lang||'').slice(0,2).toLowerCase()});
+            if(r.status!==200)throw new Error('http '+r.status);
+            text=String(JSON.parse(r.text).text||'').trim();ok=true;
+          }catch(e){}
+        }
+        if(!ok){
           recBadUntil=Date.now()+60000;
-          $('cap').textContent='Silent listening needs a working Google AI Studio (Gemini) key. Using the phone\'s own listening for now.';
+          $('cap').textContent='Silent listening did not work (check your Gemini or Groq key). Using the phone\'s own listening for now.';
         }
         if(me.dead)return;
         if(text&&!/^[\s.…]*$/.test(text))me.onresult&&me.onresult({results:[[{transcript:text}]]});
@@ -343,13 +362,42 @@ function guess(t){
   const rules=[['love',/love|❤|ভালোবাস/i],['laugh',/haha|funny|joke|😂/i],['sad',/sorry|sad|unfortunately|দুঃখ/i],['surprised',/wow|amazing|fun fact|did you know/i],['cool',/cool|done|timer set/i],['shy',/thank|ধন্যবাদ/i],['curious',/\?/],['happy',/hello|hi\b|great|glad|!/i]];
   return (rules.find(r=>r[1].test(t))||['wink'])[0];
 }
+/* A website written by the AI: show a card with Preview / Copy / Save instead of a wall of code. */
+function splitSite(text){
+  const m=String(text||'').match(/```(?:html|HTML)?\s*\n?([\s\S]*?)(?:```|$)/);
+  if(!m||!/<(html|body|div|canvas|style|script|h1|p)\b/i.test(m[1]))return null;
+  const html=m[1].trim();if(html.length<20)return null;
+  return {html,say:(text.slice(0,m.index)+text.slice(m.index+m[0].length)).trim()};
+}
+function siteCard(html){
+  const c=document.createElement('div');c.className='site';
+  const mk=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=e=>{e.stopPropagation();fn(b)};c.append(b);return b};
+  const t=document.createElement('b');t.textContent='🌐 Website ready · '+Math.ceil(html.length/1024)+' KB';c.prepend(t);
+  mk('▶ Preview',()=>previewSite(html));
+  mk('Copy code',b=>{copyText(html);b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy code',1500)});
+  mk('Save .html',b=>{
+    let r='ERR';try{r=window.NovaNative&&NovaNative.saveSite?NovaNative.saveSite('nova-site-'+Date.now()+'.html',html):'ERR'}catch(e){}
+    if(r==='ERR'){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='nova-site.html';document.body.append(a);a.click();a.remove();r='OK:Downloads'}catch(e){}}
+    b.textContent=r.startsWith('OK')?'Saved to '+r.slice(3):'Could not save';setTimeout(()=>b.textContent='Save .html',3500);
+  });
+  return c;
+}
+function previewSite(html){
+  const w=document.createElement('div');w.className='sitePrev';
+  const bar=document.createElement('div');bar.innerHTML='<b>Preview</b>';
+  const x=document.createElement('button');x.textContent='✕ Close';x.onclick=()=>w.remove();bar.append(x);
+  const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-popups');f.srcdoc=html;
+  w.append(bar,f);document.body.append(w);
+}
 function add(role,text,img,face){
   const d=document.createElement('div');
   d.className='m'+(role==='user'?' u':'');
   if(img){const i=new Image();i.src=img;i.alt='Attached image';d.append(i)}
   if(role!=='user'){const f=document.createElement('span');f.className='face';const n=MOODS[face]??1;f.style.backgroundPosition=n%4*100/3+'% '+(n>>2)*100/3+'%';d.append(f)}
-  d.append(text);
-  if(role!=='user'&&text)d.append(actions(text));
+  const site=role!=='user'?splitSite(text):null;
+  d.append(site?site.say:text);
+  if(site)d.append(siteCard(site.html));
+  if(role!=='user'&&text)d.append(actions(site?site.say||'Website':text));
   $('chat').append(d);$('chat').scrollTop=1e9;
   return d;
 }
@@ -419,7 +467,7 @@ function frame(){
 }
 
 /* AI: keys live only inside the Android app (native code). The page never sees them. */
-const SYS='You are Nova, a friendly AI assistant. Reply briefly and simply in the language the user uses. Do not use markdown. You cannot search the web or control the phone. Start every reply with one mood tag in square brackets that fits it, chosen from: happy, wink, angry, sad, cool, surprised, shy, bored, shocked, pout, laugh, curious, love, huff. Example: [happy] Hello!';
+const SYS='You are Nova, a friendly AI assistant. Reply briefly and simply in the language the user uses. Do not use markdown, except when asked to make a website, web page, web app or game: then write ONE complete, working, good-looking HTML file (CSS and JavaScript inside it, mobile friendly, no external files except public CDN libraries) inside a single ```html code block, preceded by one short sentence, and keep any text after it to a short sentence. To change a site, send the whole updated file again. You cannot search the web or control the phone. Start every reply with one mood tag in square brackets that fits it, chosen from: happy, wink, angry, sad, cool, surprised, shy, bored, shocked, pout, laugh, curious, love, huff. Example: [happy] Hello!';
 const GROQ_TEXT='llama-3.3-70b-versatile',GROQ_VISION='meta-llama/llama-4-scout-17b-16e-instruct',GEMINI='gemini-2.5-flash';
 /* Extra connectors: the user pastes their own key; the app stores it encrypted (native). Page never sees it again. */
 const CONN={
@@ -520,7 +568,7 @@ async function viaOpenAIStyle(provider,model,messages,img){
     const last=msgs[msgs.length-1];
     last.content=[{type:'text',text:last.content},{type:'image_url',image_url:{url:img}}];
   }
-  const r=await native(provider,model,{model,max_tokens:1000,temperature:.7,messages:[{role:'system',content:SYS},...msgs]});
+  const r=await native(provider,model,{model,max_tokens:4096,temperature:.7,messages:[{role:'system',content:SYS},...msgs]});
   if(r.status!==200)throw fail(provider,r);
   return JSON.parse(r.text).choices[0].message.content||'';
 }
@@ -531,7 +579,7 @@ async function viaAnthropic(messages,img){
     const last=msgs[msgs.length-1];
     last.content=[{type:'image',source:{type:'base64',media_type:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}},{type:'text',text:last.content}];
   }
-  const r=await native('anthropic',CONN.anthropic.model,{model:CONN.anthropic.model,max_tokens:1000,system:SYS,messages:msgs});
+  const r=await native('anthropic',CONN.anthropic.model,{model:CONN.anthropic.model,max_tokens:4096,system:SYS,messages:msgs});
   if(r.status!==200)throw fail('anthropic',r);
   return JSON.parse(r.text).content.map(c=>c.text||'').join('');
 }
@@ -546,7 +594,13 @@ async function geminiRun(body){
     for(const m of list){
       if(!m||tried.has(m))continue;
       tried.add(m);
-      const r=await native('gemini',m,body);r.model=m;last=r;
+      let b=body;
+      if(/^gemma/i.test(m)&&body.systemInstruction){   /* Gemma models refuse a system instruction: put it in the first message instead */
+        const sys=body.systemInstruction.parts.map(p=>p.text).join('\n');
+        b=Object.assign({},body);delete b.systemInstruction;
+        b.contents=body.contents.map((c,i)=>i===0?{role:c.role,parts:[{text:sys+'\n\n'},...c.parts]}:c);
+      }
+      const r=await native('gemini',m,b);r.model=m;last=r;
       if(r.status===200){try{localStorage.setItem('geminiModel',m)}catch(e){}return r}
       if(!(gemMissing(r)||r.status===429))return r;   /* key problem, network or server error: other models will not help */
     }
@@ -571,7 +625,7 @@ async function viaGemini(messages,img,media){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   if(img)contents[contents.length-1].parts.unshift({inlineData:{mimeType:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}});
   (media||[]).forEach(m=>contents[contents.length-1].parts.unshift({inlineData:{mimeType:m.mime,data:m.data}}));
-  const r=await geminiRun({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:2048,temperature:.7}});
+  const r=await geminiRun({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:8192,temperature:.7}});
   if(r.status!==200)throw fail('gemini',r);
   const cand=JSON.parse(r.text).candidates;
   const parts=(cand&&cand[0]&&cand[0].content&&cand[0].content.parts)||[];
@@ -685,7 +739,7 @@ function syncModelRow(){
   row.hidden=b==='auto';
   if(b==='auto')return;
   $('modelPick').value=modelPref(b);
-  $('modelPick').placeholder='Default: '+(b==='groq'?GROQ_TEXT:b==='gemini'?'chosen automatically':modelOf(b));
+  $('modelPick').placeholder=b==='gemini'?'Any Gemini or Gemma model name (empty = automatic)':'Default: '+(b==='groq'?GROQ_TEXT:modelOf(b));
   $('modelNote').textContent='';
 }
 function drawConns(){
@@ -869,7 +923,7 @@ function reply(text,link,chat=chats[cur]){
     const d=add('assistant',text,null,mood);
     if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.textContent=' 👉 Open';const bar=d.querySelector('.acts');bar?bar.before(a):d.append(a)}
   }
-  try{say(text)}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
+  try{say(text.replace(/```[\s\S]*?(```|$)/g,' ').trim()||'Here is your website.')}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
 }
 
 async function send(q){
@@ -962,7 +1016,9 @@ function resume(){
 }
 function alertMsg(t){$('cap').textContent=t;if($('live').hidden)add('assistant',t)}
 
-function openLive(){$('live').hidden=false;muted=false;$('mute').classList.remove('on');listen('live')}
+function openLive(){$('live').hidden=false;muted=false;$('mute').classList.remove('on');
+  if(window.NovaNative&&!(hasGemini()||hasGroq()))$('cap').textContent='For silent listening (no beep) add a free Gemini or Groq key in Settings, Connectors.';
+  listen('live')}
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('vid').hidden=true;$('cam').classList.remove('on');$('scr').classList.remove('on')}
 async function share(btn,get){
   const was=btn.classList.contains('on');stopStream();if(was)return;

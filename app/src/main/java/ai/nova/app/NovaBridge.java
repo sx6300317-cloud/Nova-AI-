@@ -108,6 +108,7 @@ public class NovaBridge {
         String key;
         String style; // "bearer", "anthropic" or "gemini"
         if ("geminilist".equals(provider)) { doModels(id, "gemini"); return; }
+        if ("transcribe".equals(provider)) { doTranscribe(id, body); return; }
         if ("models".equals(provider)) {
             if (model != null && model.matches("[a-z0-9]{1,20}")) doModels(id, model); else deliver(id, 400, "{}");
             return;
@@ -175,6 +176,85 @@ public class NovaBridge {
             }
         } catch (Exception e) {
             deliver(id, 0, "{}");
+        }
+    }
+
+    /** Turns a recorded sound (16 kHz wav, base64) into text with Groq Whisper. Used so listening can be silent (no recogniser beep). */
+    private void doTranscribe(String id, String body) {
+        try {
+            JSONObject j = new JSONObject(body);
+            byte[] wav = Base64.decode(j.optString("wav", ""), Base64.DEFAULT);
+            String lang = j.optString("lang", "");
+            String key = vault.has("groq") ? vault.get("groq") : groqKey;
+            if (key.isEmpty()) { deliver(id, 401, "{}"); return; }
+            if (wav.length < 100 || wav.length > 20 * 1024 * 1024) { deliver(id, 400, "{}"); return; }
+            String bnd = "----nova" + System.currentTimeMillis();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            java.util.LinkedHashMap<String, String> fields = new java.util.LinkedHashMap<>();
+            fields.put("model", "whisper-large-v3-turbo");
+            fields.put("response_format", "json");
+            fields.put("temperature", "0");
+            if (lang.matches("[a-z]{2,3}")) fields.put("language", lang);
+            for (Map.Entry<String, String> e : fields.entrySet()) {
+                out.write(("--" + bnd + "\r\nContent-Disposition: form-data; name=\"" + e.getKey() + "\"\r\n\r\n" + e.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
+            }
+            out.write(("--" + bnd + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(wav);
+            out.write(("\r\n--" + bnd + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            byte[] data = out.toByteArray();
+            HttpURLConnection c = (HttpURLConnection) new URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection();
+            try {
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(60000);
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + bnd);
+                c.setRequestProperty("Authorization", "Bearer " + key);
+                c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
+                c.setFixedLengthStreamingMode(data.length);
+                OutputStream os = c.getOutputStream();
+                try { os.write(data); } finally { os.close(); }
+                int code = c.getResponseCode();
+                InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                deliver(id, code, in == null ? "{}" : readAll(in));
+            } finally {
+                c.disconnect();
+            }
+        } catch (Exception e) {
+            deliver(id, 0, "{}");
+        }
+    }
+
+    /** Saves a website the AI wrote into the phone's Downloads folder. Returns a short message for the user. */
+    @JavascriptInterface
+    public String saveSite(String name, String html) {
+        try {
+            if (html == null || html.isEmpty() || html.length() > 8 * 1024 * 1024) return "ERR";
+            String fn = (name == null ? "" : name).replaceAll("[^A-Za-z0-9._-]", "_");
+            if (fn.isEmpty()) fn = "nova-site.html";
+            if (!fn.toLowerCase(Locale.ROOT).endsWith(".html")) fn += ".html";
+            byte[] data = html.getBytes(StandardCharsets.UTF_8);
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fn);
+                cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/html");
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                android.net.Uri u = act.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (u == null) return "ERR";
+                OutputStream os = act.getContentResolver().openOutputStream(u);
+                if (os == null) return "ERR";
+                try { os.write(data); } finally { os.close(); }
+                return "OK:Downloads/" + fn;
+            }
+            File dir = act.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) return "ERR";
+            dir.mkdirs();
+            File f = new File(dir, fn);
+            java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+            try { os.write(data); } finally { os.close(); }
+            return "OK:" + f.getAbsolutePath();
+        } catch (Exception e) {
+            return "ERR";
         }
     }
 
