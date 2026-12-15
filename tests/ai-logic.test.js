@@ -230,5 +230,17 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.strictEqual(out, '[sad] cannot see');
   assert.ok(seen.includes('cannot see pictures'));
 
+
+  // video: Gemini gets it as inline data; other AIs are told they cannot watch it
+  t = run(p => p === 'gemini' ? gemOK('[happy] nice video') : groqOK('[happy] groq'));
+  out = await t.ask([{ role: 'user', text: 'what is in this', media: [{ mime: 'video/mp4', data: 'QUJD' }] }]);
+  assert.strictEqual(out, '[happy] nice video');
+  assert.strictEqual(t.calls[0].provider, 'gemini');
+  assert.strictEqual(t.calls[0].b.contents[0].parts[0].inlineData.mimeType, 'video/mp4');
+  t = run(p => p === 'gemini' ? [401, {}] : groqOK('[sad] I cannot watch videos'));
+  out = await t.ask([{ role: 'user', text: 'what is in this', media: [{ mime: 'video/mp4', data: 'QUJD' }] }]);
+  assert.ok(out.startsWith('[sad] I cannot watch videos') && out.includes('Google AI Studio key'));
+  assert.ok(JSON.stringify(t.calls.at(-1).b).includes('cannot watch or hear it'));
+
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

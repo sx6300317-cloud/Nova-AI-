@@ -60,8 +60,10 @@ public class NovaBridge {
 
     // Android plays a "tu-dut" beep when listening starts and stops. We silence it while listening.
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION };
-    private final boolean[] beepChanged = new boolean[3];
+    // STREAM_ACCESSIBILITY = 10 (some voice services play their earcon there)
+    private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION,
+            AudioManager.STREAM_ALARM, 10 };
+    private final boolean[] beepChanged = new boolean[5];
     private boolean beepMuted = false;
     private final Runnable unmuteTask = new Runnable() {
         @Override public void run() { setBeepMuted(false); }
@@ -77,6 +79,16 @@ public class NovaBridge {
         this.act = act;
         this.web = web;
         this.vault = new Vault(act);
+        // If the app was killed while the beep was muted, give the sound back now.
+        if (act.getSharedPreferences("nova_audio", Context.MODE_PRIVATE).getBoolean("muted", false)) {
+            AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                for (int s : beepStreams) {
+                    try { am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, 0); } catch (Exception ignored) { }
+                }
+            }
+            act.getSharedPreferences("nova_audio", Context.MODE_PRIVATE).edit().putBoolean("muted", false).apply();
+        }
     }
 
     // ------------------------------------------------------------------ AI calls
@@ -141,7 +153,7 @@ public class NovaBridge {
             try {
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(15000);
-                c.setReadTimeout(60000);
+                c.setReadTimeout(120000);
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
                 c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
@@ -261,6 +273,7 @@ public class NovaBridge {
             }
         }
         beepMuted = mute;
+        act.getSharedPreferences("nova_audio", Context.MODE_PRIVATE).edit().putBoolean("muted", mute).apply();
     }
 
     /** Sound back on shortly after listening ends, so the "stop" beep is also silent. */

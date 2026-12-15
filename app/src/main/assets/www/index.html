@@ -175,7 +175,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label>Volume <input type="range" id="vvol" min="0.2" max="1" step="0.05" value="1"></label>
 <small id="voiceNote"></small>
 <button id="voiceTest" type="button">🔊 Test voice</button>
-<label><input type="checkbox" id="speak" checked> Read replies aloud</label>
+<label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> Start live mode when I say “Hey Nova” (while this page is open)</label>
 <h2 class="sec">Character</h2>
 <div class="faceRow"><span class="face main" id="facePrev" aria-hidden="true"></span><button id="faceChange" type="button">Change image</button><button id="faceReset" type="button">Reset</button></div>
@@ -485,9 +485,10 @@ async function geminiRun(body){
   r=await go(found.slice(0,4));
   return r||last||{status:404,text:'{}'};
 }
-async function viaGemini(messages,img){
+async function viaGemini(messages,img,media){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   if(img)contents[contents.length-1].parts.unshift({inlineData:{mimeType:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}});
+  (media||[]).forEach(m=>contents[contents.length-1].parts.unshift({inlineData:{mimeType:m.mime,data:m.data}}));
   const r=await geminiRun({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:2048,temperature:.7}});
   if(r.status!==200)throw fail('gemini',r);
   const cand=JSON.parse(r.text).candidates;
@@ -529,8 +530,12 @@ function viaConn(id){
   return c.style==='an'?viaAnthropic:(m,img)=>viaOpenAIStyle(id,modelOf(id),m,img);
 }
 async function ask(history,img){
+  const media=(history[history.length-1]||{}).media||[];
   const messages=history.slice(-10).map(m=>({role:m.role,content:(m.text||'Look at what I attached')+(m.note||'')}));
   while(messages[0].role!=='user')messages.shift();
+  /* Only Gemini can watch a video or hear a recording. Other AIs are told so and answer the text part. */
+  const noMedia=messages.map((m,i)=>i===messages.length-1?{...m,content:m.content+'\n[A video or recording was attached, but this AI cannot watch or hear it. Say so briefly, then help with the rest.]'}:m);
+  const TIP='\n(Tip: connect a free Google AI Studio key in Settings, Connectors, so I can see pictures and videos.)';
   /* Groq is the base brain for text; Gemini handles pictures. Each backs up the other.
      If the user picked a connector in Settings, it goes first. Every other connected AI is a last backup. */
   const order=img?[['gemini',viaGemini],['groq',viaGroq]]:[['groq',viaGroq],['gemini',viaGemini]];
@@ -538,11 +543,13 @@ async function ask(history,img){
   if(brain==='groq'||brain==='gemini'){const i=order.findIndex(x=>x[0]===brain);if(i>0)order.unshift(order.splice(i,1)[0])}
   else if(brain!=='auto'&&CONN[brain])order.unshift([brain,viaConn(brain)]);
   connected.filter(id=>CONN[id]&&id!==brain).forEach(id=>order.push([id,viaConn(id)]));
+  if(media.length){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
   const fails=[];
   for(const [id,f] of order){
     try{
-      const t=await f(messages,img);
-      if(t&&t.trim())return t;
+      const blind=media.length&&id!=='gemini';
+      const t=await f(blind?noMedia:messages,img,media);
+      if(t&&t.trim())return blind&&fails.some(x=>x.provider==='gemini'&&x.status===401)?t+TIP:t;
       fails.push(Object.assign(Error(id+' empty'),{provider:id,status:200,detail:''}));
     }catch(e){
       if(e.message==='no-native')throw e;
@@ -556,7 +563,7 @@ async function ask(history,img){
     const usable=new Set(fails.filter(x=>![401,403,0].includes(x.status)).map(x=>x.provider));   /* skip AIs with a bad key or no internet */
     for(const [id,f] of order){
       if(!usable.has(id))continue;
-      try{const t=await f(plain,null);if(t&&t.trim())return t}catch(e){}
+      try{const t=await f(plain,null);if(t&&t.trim())return fails.some(x=>x.provider==='gemini'&&x.status===401)?t+TIP:t}catch(e){}
     }
   }
   const e=Error(fails.map(f=>f.message).join(' | ')||'empty');e.fails=fails;throw e;
@@ -790,15 +797,27 @@ async function send(q){
   if(tab==='task')setTab('chat');
   const chat=chats[cur],list=files.splice(0);chips();
   $('txt').value='';typing();
-  const pic=list.find(f=>f.type.startsWith('image/'));
+  const pic=list.find(f=>kindOf(f)==='image');
+  const clips=list.filter(f=>kindOf(f)==='video'||kindOf(f)==='audio');
   pendingN++;busy=true;
   const done=()=>{if(--pendingN<=0){pendingN=0;busy=false}};
-  let ph=null,note='',img=null;
-  try{ph=pic?await shrink(pic):null;note=await describe(list);img=ph||frame()}catch(e){}
+  let ph=null,note='',img=null;const media=[],problems=[];
+  try{
+    ph=pic?await shrink(pic):null;
+    if(pic&&!ph)problems.push('I could not open the picture '+pic.name+'.');
+    for(const f of clips){
+      if(f.size>14*1048576){problems.push(f.name+' is too big to send ('+size(f.size)+'). The limit is 14 MB.');continue}
+      const d=await readB64(f);
+      if(d)media.push({mime:mimeOf(f),data:d});else problems.push('I could not open '+f.name+'.');
+    }
+    note=await describe(list);img=ph||frame();
+  }catch(e){}
   if(!chat.length)$('chat').innerHTML='';
   const others=list.filter(f=>f!==pic||!ph);
-  chat.push({role:'user',text:q,img:ph,files:others,note});
+  chat.push({role:'user',text:q,img:ph,files:others,note,media});
   attach(add('user',q,ph),others);
+  problems.forEach(t=>add('assistant',t));
+  if(problems.length&&!q&&!ph&&!media.length){done();return}
   const c=command(q);
   if(c){done();return reply(c.text,c.link)}
   /* Messages sent while Nova is still answering wait in line, so you can keep typing. */
@@ -813,7 +832,8 @@ async function send(q){
 
 function say(text){
   $('cap').textContent=text;
-  if(!synth||!$('speak').checked){resume();return}
+  const live=!$('live').hidden;
+  if(!synth||!(live||$('speak').checked)){resume();return}
   synth.cancel();stopRec();
   $('status').textContent='Speaking…';
   speakText(text,resume);
@@ -886,17 +906,40 @@ function chips(){
 function attach(d,list){
   (list||[]).forEach(f=>{
     const url=URL.createObjectURL(f);
-    if(/^(image|video|audio)\//.test(f.type)){
-      const e=document.createElement(f.type.startsWith('image')?'img':f.type.split('/')[0]);e.src=url;e.controls=true;e.style.maxWidth='100%';d.prepend(e);
+    const k=kindOf(f);
+    if(k){
+      const e=document.createElement(k==='image'?'img':k);e.src=url;e.controls=true;e.style.maxWidth='100%';d.prepend(e);
     } else {
       const a=document.createElement('a');a.className='fl';a.href=url;a.download=f.name;a.textContent=(/\.apk$/i.test(f.name)?'📦 ':'📄 ')+f.name+' · '+size(f.size);d.prepend(a);
     }
   });
 }
+/* Kind of a picked file, from its type or (if the phone gives none) its name. */
+function kindOf(f){
+  const t=f.type||'';
+  if(/^(image|video|audio)\//.test(t))return t.split('/')[0];
+  const e=((f.name||'').split('.').pop()||'').toLowerCase();
+  if(['jpg','jpeg','png','webp','gif','bmp'].includes(e))return 'image';
+  if(['mp4','mov','webm','3gp','m4v','avi','mpeg','mpg'].includes(e))return 'video';
+  if(['mp3','m4a','wav','ogg','aac','flac','opus'].includes(e))return 'audio';
+  return '';
+}
+const MIMES={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',mp4:'video/mp4',m4v:'video/mp4',mov:'video/quicktime',webm:'video/webm','3gp':'video/3gpp',avi:'video/avi',mpeg:'video/mpeg',mpg:'video/mpg',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',aac:'audio/aac',flac:'audio/flac',opus:'audio/ogg'};
+const mimeOf=f=>/^(image|video|audio)\//.test(f.type||'')?f.type:(MIMES[((f.name||'').split('.').pop()||'').toLowerCase()]||'application/octet-stream');
+const readB64=f=>new Promise(res=>{const r=new FileReader();r.onload=()=>{const t=String(r.result);res(t.slice(t.indexOf(',')+1))};r.onerror=()=>res(null);r.readAsDataURL(f)});
+/* Make a picture small enough to send. If the phone will not open it one way, try another; never wait forever. */
 function shrink(f){return new Promise(done=>{
-  const i=new Image(),url=URL.createObjectURL(f);
-  i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,1000/Math.max(i.width,i.height));c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(url);done(c.toDataURL('image/jpeg',.8))};
-  i.onerror=()=>done(null);i.src=url;
+  let over=false;const end=v=>{if(!over){over=true;done(v)}};
+  setTimeout(()=>end(null),20000);
+  const load=(url,revoke,next)=>{
+    const i=new Image();
+    i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,1000/Math.max(i.width,i.height));c.width=Math.max(1,i.width*k);c.height=Math.max(1,i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);if(revoke)URL.revokeObjectURL(url);end(c.toDataURL('image/jpeg',.8))};
+    i.onerror=()=>{if(revoke)URL.revokeObjectURL(url);next()};
+    i.src=url;
+  };
+  let u;try{u=URL.createObjectURL(f)}catch(e){u=null}
+  const viaReader=()=>{const r=new FileReader();r.onload=()=>load(r.result,false,()=>end(null));r.onerror=()=>end(null);r.readAsDataURL(f)};
+  u?load(u,true,viaReader):viaReader();
 })}
 async function describe(list){
   let note='';
@@ -989,7 +1032,7 @@ $('voiceTest').onclick=()=>{
 {
   const l=getPref('lang','');if(l&&[...$('lang').options].some(o=>o.value===l))$('lang').value=l;
   const vs=getPref('vstyle','natural');if(VSTYLES[vs])$('vstyle').value=vs;
-  $('speak').checked=getPref('speak','1')==='1';
+  $('speak').checked=getPref('speak','0')==='1';
 }
 $('lang').onchange=()=>{setPref('lang',$('lang').value);setPref('voice','');fillVoices()};
 $('voice').onchange=()=>setPref('voice',$('voice').value);
