@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private static final int RC_FILE = 3;
     private static final int RC_CAMERA = 4;
     private static final int RC_APK = 5;
+    private static final int RC_PROJ = 6;
 
     private WebView web;
     private NovaBridge bridge;
@@ -43,12 +44,15 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingWebPermission;
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri;
+    private boolean screenFromBubble = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         web = new WebView(this);
+        web.setSoundEffectsEnabled(false);       // no "click" when tapping buttons
+        web.setHapticFeedbackEnabled(false);
         setContentView(web);
 
         WebSettings s = web.getSettings();
@@ -89,6 +93,31 @@ public class MainActivity extends Activity {
 
         loadApp();
         askStartupPermissions();
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    private void handleIntent(Intent i) {
+        if (i != null && i.getBooleanExtra("nova_screen", false)) {
+            i.removeExtra("nova_screen");
+            screenFromBubble = true;
+            requestScreenCapture();
+        }
+    }
+
+    /** Asks the person to allow screen sharing (Android shows its own confirmation). */
+    void requestScreenCapture() {
+        try {
+            android.media.projection.MediaProjectionManager m =
+                    (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            startActivityForResult(m.createScreenCaptureIntent(), RC_PROJ);
+        } catch (Exception ignored) { }
     }
 
     /** Reads the bundled page and loads it under a secure https origin (needed for camera/mic). */
@@ -115,6 +144,8 @@ public class MainActivity extends Activity {
             need.add(Manifest.permission.RECORD_AUDIO);
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.CAMERA);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.POST_NOTIFICATIONS);
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), RC_STARTUP);
     }
 
@@ -198,6 +229,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RC_PROJ) {
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                LiveService.beginProjection(this, resultCode, data);
+                if (screenFromBubble) { screenFromBubble = false; moveTaskToBack(true); } // go back to the app the person was using
+            } else {
+                screenFromBubble = false;
+                bridge.liveEvent("screen_off");
+            }
+            return;
+        }
         if (requestCode == RC_APK) {
             if (resultCode == Activity.RESULT_OK && data != null) {
                 List<Uri> uris = new ArrayList<>();
@@ -257,13 +298,21 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ lifecycle
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        LiveService.setVisible(true);
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        LiveService.setVisible(false);
         if (bridge != null) bridge.stopStt(true); // release the microphone when the app is hidden
     }
 
     @Override
     protected void onDestroy() {
+        if (!isChangingConfigurations()) LiveService.stop(this);
         if (bridge != null) bridge.shutdown();
         if (web != null) {
             ((View) web.getParent()).setVisibility(View.GONE);

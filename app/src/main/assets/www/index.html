@@ -265,19 +265,34 @@ function wavOf(chunks,rate){
   let bin='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=8192)bin+=String.fromCharCode.apply(null,u.subarray(i,i+8192));
   return btoa(bin);
 }
+let MIC=null;
+async function micOpen(){
+  if(MIC&&MIC.stream.getTracks().some(x=>x.readyState==='live')){try{if(MIC.ctx.state==='suspended')await MIC.ctx.resume()}catch(e){}return MIC}
+  micClose();
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  try{if(ctx.state==='suspended')await ctx.resume()}catch(e){}
+  const src=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1);
+  const m={stream,ctx,src,node,cb:null};
+  node.onaudioprocess=e=>{if(m.cb)m.cb(e)};
+  src.connect(node);node.connect(ctx.destination);
+  MIC=m;return m;
+}
+function micClose(){
+  const m=MIC;MIC=null;if(!m)return;
+  try{m.cb=null;m.node.disconnect();m.src.disconnect()}catch(e){}
+  try{m.stream.getTracks().forEach(x=>x.stop())}catch(e){}
+  try{m.ctx.close()}catch(e){}
+}
 class RecSR{
   constructor(){this.lang='en-US';this.continuous=false;this.dead=false}
   async start(){
-    const me=this;let stream,ctx;
-    const cleanup=()=>{try{me.node&&me.node.disconnect()}catch(e){}try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}try{ctx&&ctx.close()}catch(e){}};
+    const me=this;let ctx,m=null;
+    const cleanup=()=>{if(m)m.cb=null;if($('live').hidden)micClose()};   /* in live chat the microphone stays open between turns: no click */
     me.cleanup=cleanup;
     try{
-      stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+      m=await micOpen();ctx=m.ctx;
       if(me.dead){cleanup();return}
-      ctx=new (window.AudioContext||window.webkitAudioContext)();
-      try{if(ctx.state==='suspended')await ctx.resume()}catch(e){}
-      const src=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1);
-      me.node=node;
       const chunks=[];let heard=0,quiet=0,spoke=false,noise=0,frames=0,total=0;const t0=Date.now();
       let finished=false;
       const finish=async()=>{
@@ -311,7 +326,7 @@ class RecSR{
         if(text&&!/^[\s.…]*$/.test(text))me.onresult&&me.onresult({results:[[{transcript:text}]]});
         me.onend&&me.onend();
       };
-      node.onaudioprocess=e=>{
+      m.cb=e=>{
         if(finished)return;
         const d=e.inputBuffer.getChannelData(0);let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];
         const rms=Math.sqrt(s/d.length),dur=d.length/ctx.sampleRate*1000;
@@ -326,7 +341,6 @@ class RecSR{
         else if(total>40000)finish();
         if(!spoke&&chunks.length>8)chunks.shift();   /* keep only a little before the speech starts */
       };
-      src.connect(node);node.connect(ctx.destination);
     }catch(e){
       cleanup();
       if(me.dead)return;
@@ -488,6 +502,7 @@ function command(q){
 }
 
 function frame(){
+  if(screenNative&&window.NovaNative&&NovaNative.screenFrame){try{const f=NovaNative.screenFrame();if(f)return f}catch(e){}}
   if(!stream||!$('vid').videoWidth)return null;
   const c=document.createElement('canvas'),v=$('vid');
   c.width=640;c.height=640*v.videoHeight/v.videoWidth;
@@ -1081,7 +1096,17 @@ function resume(){
 }
 function alertMsg(t){$('cap').textContent=t;if($('live').hidden)add('assistant',t)}
 
+let screenNative=false;
+function liveSync(){try{window.NovaNative&&NovaNative.liveState&&NovaNative.liveState(muted)}catch(e){}}
+window.__novaLive=a=>{
+  if(a==='mute'){if(!$('live').hidden)$('mute').onclick()}
+  else if(a==='end'){if(!$('live').hidden)$('end').onclick()}
+  else if(a==='screen_on'){screenNative=true;$('scr').classList.add('on');$('cap').textContent='Sharing your screen. Ask me about it.'}
+  else if(a==='screen_off'){screenNative=false;$('scr').classList.remove('on')}
+  else if(a==='need_overlay')$('cap').textContent='To get the floating bubble, allow "Display over other apps" for Nova, then come back.';
+};
 function openLive(){$('live').hidden=false;muted=false;$('mute').classList.remove('on');
+  try{window.NovaNative&&NovaNative.liveStart&&NovaNative.liveStart();liveSync()}catch(e){}
   if(window.NovaNative&&!(hasGemini()||hasGroq()))$('cap').textContent='For silent listening (no beep) add a free Gemini or Groq key in Settings, Connectors.';
   listen('live')}
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('vid').hidden=true;$('cam').classList.remove('on');$('scr').classList.remove('on')}
@@ -1091,10 +1116,15 @@ async function share(btn,get){
   catch(e){$('cap').textContent='Could not start. Allow access; many phones do not support screen sharing.'}
 }
 $('cam').onclick=()=>share($('cam'),()=>navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}));
-$('scr').onclick=()=>share($('scr'),()=>navigator.mediaDevices.getDisplayMedia({video:true}));
-$('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);muted?(stopRec(),$('status').textContent='Muted'):listen('live')};
+$('scr').onclick=()=>{
+  if(window.NovaNative&&NovaNative.screenStart){screenNative?NovaNative.screenStop():NovaNative.screenStart();return}
+  share($('scr'),()=>navigator.mediaDevices.getDisplayMedia({video:true}));
+};
+$('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);liveSync();muted?(stopRec(),micClose(),$('status').textContent='Muted'):listen('live')};
 $('orb').onclick=()=>{turn++;busy=false;synth?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
-$('end').onclick=()=>{$('live').hidden=true;stopRec();stopStream();synth?.cancel();mode='';resume()};
+$('end').onclick=()=>{$('live').hidden=true;stopRec();micClose();stopStream();synth?.cancel();mode='';
+  try{if(screenNative)NovaNative.screenStop();window.NovaNative&&NovaNative.liveStop&&NovaNative.liveStop()}catch(e){}
+  screenNative=false;$('scr').classList.remove('on');resume()};
 $('liveBtn').onclick=()=>$('txt').value.trim()||files.length?send():openLive();
 $('mic').onclick=()=>listen('dictate');
 function typing(){$('liveBtn').innerHTML=$('txt').value.trim()||files.length?SEND:WAVE}

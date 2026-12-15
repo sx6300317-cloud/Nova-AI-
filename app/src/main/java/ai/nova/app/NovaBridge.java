@@ -773,6 +773,59 @@ public class NovaBridge {
         });
     }
 
+    // ------------------------------------------------------------------ live chat in the background, screen sharing
+
+    private static boolean askedOverlay = false;
+
+    void liveEvent(String what) {
+        runJs("window.__novaLive&&window.__novaLive('" + what + "')");
+    }
+
+    @JavascriptInterface
+    public void liveStart() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                LiveService.listener = new LiveService.Listener() {
+                    @Override public void onAction(String a) { liveEvent(a); }
+                };
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(act) && !askedOverlay) {
+                        askedOverlay = true;
+                        liveEvent("need_overlay");
+                        act.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + act.getPackageName())));
+                    }
+                } catch (Exception ignored) { }
+                LiveService.start(act);
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void liveStop() {
+        act.runOnUiThread(new Runnable() { @Override public void run() { LiveService.stop(act); } });
+    }
+
+    @JavascriptInterface
+    public void liveState(boolean muted) {
+        LiveService.setMuted(muted);
+    }
+
+    @JavascriptInterface
+    public void screenStart() {
+        act.runOnUiThread(new Runnable() { @Override public void run() { act.requestScreenCapture(); } });
+    }
+
+    @JavascriptInterface
+    public void screenStop() {
+        LiveService.endProjection();
+    }
+
+    @JavascriptInterface
+    public String screenFrame() {
+        return LiveService.frame();
+    }
+
     void shutdown() {
         stopStt(false);
         ui.removeCallbacks(unmuteTask);

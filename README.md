@@ -62,3 +62,8 @@ in chat** (create new ones in Groq Console / Google AI Studio and update the two
 - Ask Nova to build a website, web page or game: it writes one HTML file and shows a card with Preview, Copy code and Save .html (saved to Downloads).
 - Silent live voice: the app records the microphone itself and turns it into text with a Gemini or Groq key, so the phone's listening "pip" never plays. Without such a key it falls back to the phone's own recogniser (which beeps).
 - Gemini: pick Gemini as the brain in Settings and type or browse any model name (Gemini, Gemma, preview models). Gemma models get the instructions inside the first message because they refuse a system instruction.
+
+## Live chat in the background
+- Start live chat and leave the app: a round bubble floats over other apps (needs "Display over other apps"). Tap it to open a bar: open Nova, share screen, mute, end. Tap the bubble again to close the bar; drag it to move.
+- Screen share: the newest picture of the screen is sent with your next question to Gemini.
+- The microphone now stays open during a live chat (no click between turns) and button click sounds are off.
