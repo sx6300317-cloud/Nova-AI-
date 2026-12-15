@@ -130,6 +130,10 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 .sitePrev div{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#222;color:#fff}
 .sitePrev div button{border:0;border-radius:999px;padding:6px 12px;background:#e5484d;color:#fff;font:inherit}
 .sitePrev iframe{flex:1;border:0;width:100%;background:#fff}
+.player{display:flex;align-items:center;gap:6px;margin-top:6px;padding:6px 8px;border-radius:999px;background:#0000000f}
+.player button{border:0;background:none;font-size:16px;padding:4px 6px}
+.player input{flex:1;min-width:60px}
+.player span{font-size:12px;opacity:.7;min-width:34px;text-align:right}
 </style>
 </head>
 <body>
@@ -183,6 +187,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label>Volume <input type="range" id="vvol" min="0.2" max="1" step="0.05" value="1"></label>
 <small id="voiceNote"></small>
 <button id="voiceTest" type="button">🔊 Test voice</button>
+<label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> Start live mode when I say “Hey Nova” (while this page is open)</label>
 <h2 class="sec">Character</h2>
@@ -414,18 +419,42 @@ function copyText(t){
   const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();
   try{document.execCommand('copy')}catch(e){}a.remove();return Promise.resolve();
 }
+/* Read-aloud player: play/pause, jump a sentence back or forward, or drag the slider to any sentence. */
+function sentencesOf(t){
+  const a=String(t).replace(/\s+/g,' ').trim().split(/(?<=[.!?।॥…])\s+/).filter(s=>s.trim());
+  return a.length?a:[String(t)];
+}
+function togglePlayer(bar,text,btn){
+  let p=bar.nextElementSibling;
+  if(p&&p.classList.contains('player')){p.stop();return}
+  const S=sentencesOf(text.split('\n\nSources:')[0]);let i=0,playing=false,token=0;
+  p=document.createElement('div');p.className='player';
+  const mk=(l,label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=l;b.setAttribute('aria-label',label);b.onclick=fn;p.append(b);return b};
+  const back=mk('⏮','Previous sentence',()=>go(i-1)),pp=mk('⏸','Play or pause',()=>{playing?(token++,playing=false,synth.cancel(),pp.textContent='▶'):go(i)}),fwd=mk('⏭','Next sentence',()=>go(i+1));
+  const sl=document.createElement('input');sl.type='range';sl.min=0;sl.max=Math.max(0,S.length-1);sl.value=0;sl.step=1;sl.setAttribute('aria-label','Position');p.append(sl);
+  const lab=document.createElement('span');p.append(lab);
+  const x=mk('✕','Close',()=>p.stop());
+  const show=()=>{sl.value=i;lab.textContent=(i+1)+'/'+S.length};
+  function go(n){
+    token++;const my=token;i=Math.max(0,Math.min(S.length-1,n));show();
+    synth.cancel();playing=true;pp.textContent='⏸';btn.classList.add('on');stopRec();
+    speakText(S[i],()=>{
+      if(my!==token||!playing)return;
+      if(i<S.length-1)go(i+1);else{playing=false;pp.textContent='▶';i=0;show();btn.classList.remove('on');resume()}
+    });
+  }
+  sl.oninput=()=>{i=+sl.value;lab.textContent=(i+1)+'/'+S.length};
+  sl.onchange=()=>{i=+sl.value;if(playing)go(i);else show()};
+  p.stop=()=>{token++;playing=false;try{synth.cancel()}catch(e){}p.remove();btn.classList.remove('on');resume()};
+  bar.after(p);show();go(0);
+}
 function actions(text){
   const bar=document.createElement('div');bar.className='acts';
   const mk=(icon,label,fn,cls)=>{const b=document.createElement('button');b.type='button';b.innerHTML=svg(icon);b.setAttribute('aria-label',label);b.title=label;if(cls)b.className=cls;b.onclick=e=>{e.stopPropagation();fn(b)};bar.append(b);return b};
   mk('copy','Copy',b=>{copyText(text);b.innerHTML=svg('ok');setTimeout(()=>b.innerHTML=svg('copy'),1500)});
   const up=mk('up','Good reply',()=>{up.classList.toggle('on');down.classList.remove('on')});
   const down=mk('up','Bad reply',()=>{down.classList.toggle('on');up.classList.remove('on')},'dn');
-  mk('say','Read aloud',b=>{
-    if(!synth)return;
-    if(synth.speaking){synth.cancel();b.classList.remove('on');return}
-    stopRec();b.classList.add('on');
-    speakText(text,()=>{b.classList.remove('on');resume()});
-  });
+  mk('say','Read aloud',b=>{if(synth)togglePlayer(bar,text,b)});
   mk('share','Share',()=>{if(window.NovaNative&&NovaNative.share)NovaNative.share(text);else copyText(text)});
   return bar;
 }
@@ -467,7 +496,7 @@ function frame(){
 }
 
 /* AI: keys live only inside the Android app (native code). The page never sees them. */
-const SYS='You are Nova, a friendly AI assistant. Reply briefly and simply in the language the user uses. Do not use markdown, except when asked to make a website, web page, web app or game: then write ONE complete, working, good-looking HTML file (CSS and JavaScript inside it, mobile friendly, no external files except public CDN libraries) inside a single ```html code block, preceded by one short sentence, and keep any text after it to a short sentence. To change a site, send the whole updated file again. You cannot search the web or control the phone. Start every reply with one mood tag in square brackets that fits it, chosen from: happy, wink, angry, sad, cool, surprised, shy, bored, shocked, pout, laugh, curious, love, huff. Example: [happy] Hello!';
+const SYS='You are Nova, a friendly AI assistant. Reply briefly and simply in the language the user uses. Do not use markdown, except when asked to make a website, web page, web app or game: then write ONE complete, working, good-looking HTML file (CSS and JavaScript inside it, mobile friendly, no external files except public CDN libraries) inside a single ```html code block, preceded by one short sentence, and keep any text after it to a short sentence. To change a site, send the whole updated file again. You cannot control the phone. You can search the web live only when a search tool is attached to this request; otherwise do not pretend to know current news, prices or scores. Start every reply with one mood tag in square brackets that fits it, chosen from: happy, wink, angry, sad, cool, surprised, shy, bored, shocked, pout, laugh, curious, love, huff. Example: [happy] Hello!';
 const GROQ_TEXT='llama-3.3-70b-versatile',GROQ_VISION='meta-llama/llama-4-scout-17b-16e-instruct',GEMINI='gemini-2.5-flash';
 /* Extra connectors: the user pastes their own key; the app stores it encrypted (native). Page never sees it again. */
 const CONN={
@@ -572,7 +601,32 @@ async function viaOpenAIStyle(provider,model,messages,img){
   if(r.status!==200)throw fail(provider,r);
   return JSON.parse(r.text).choices[0].message.content||'';
 }
-const viaGroq=(m,img)=>viaOpenAIStyle('groq',img?GROQ_VISION:(modelPref('groq')||GROQ_TEXT),m,img);
+const GROQ_FALLBACK=['llama-3.1-8b-instant','openai/gpt-oss-20b','openai/gpt-oss-120b','qwen/qwen3-32b','gemma2-9b-it','meta-llama/llama-4-scout-17b-16e-instruct'];
+/* Groq retires models and limits some per account. Ask for the models this key may use and keep the first one that answers. */
+async function groqPick(){
+  const names=[],seen=new Set(),add=n=>{if(n&&!seen.has(n)){seen.add(n);names.push(n)}};
+  const list=(await listModels('groq'))||[];
+  [GROQ_TEXT,...GROQ_FALLBACK].forEach(n=>list.includes(n)&&add(n));
+  list.filter(n=>!/guard|compound|orpheus|playai|distil|vision-preview/i.test(n)).forEach(add);
+  GROQ_FALLBACK.forEach(add);
+  let last=null;
+  for(const m of names.slice(0,8)){
+    const r=await native('groq',m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    last=r;
+    if(r.status===200){try{localStorage.setItem('model:groq',m)}catch(e){}r.model=m;return r}
+    if(r.status===401||r.status===403||r.status===0)return r;
+  }
+  return last;
+}
+const viaGroq=async(m,img)=>{
+  try{return await viaOpenAIStyle('groq',img?GROQ_VISION:(modelPref('groq')||GROQ_TEXT),m,img)}
+  catch(e){
+    if(img||(e.status!==404&&e.status!==400))throw e;   /* with a picture the caller has its own fallback */
+    const r=await groqPick();
+    if(r&&r.status===200)return await viaOpenAIStyle('groq',r.model,m,null);
+    throw e;
+  }
+};
 async function viaAnthropic(messages,img){
   const msgs=messages.map(m=>({role:m.role,content:m.content}));
   if(img){
@@ -600,6 +654,7 @@ async function geminiRun(body){
         b=Object.assign({},body);delete b.systemInstruction;
         b.contents=body.contents.map((c,i)=>i===0?{role:c.role,parts:[{text:sys+'\n\n'},...c.parts]}:c);
       }
+      if(/^gemma/i.test(m)&&b.tools){b=Object.assign({},b);delete b.tools}   /* Gemma cannot use tools */
       const r=await native('gemini',m,b);r.model=m;last=r;
       if(r.status===200){try{localStorage.setItem('geminiModel',m)}catch(e){}return r}
       if(!(gemMissing(r)||r.status===429))return r;   /* key problem, network or server error: other models will not help */
@@ -621,15 +676,22 @@ async function geminiRun(body){
   r=await go(found.slice(0,4));
   return r||last||{status:404,text:'{}'};
 }
+const searchOn=()=>{try{return localStorage.getItem('websearch')!=='0'}catch(e){return true}};
 async function viaGemini(messages,img,media){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   if(img)contents[contents.length-1].parts.unshift({inlineData:{mimeType:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}});
   (media||[]).forEach(m=>contents[contents.length-1].parts.unshift({inlineData:{mimeType:m.mime,data:m.data}}));
-  const r=await geminiRun({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:8192,temperature:.7}});
+  const mkBody=web=>({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:8192,temperature:.7},...(web?{tools:[{google_search:{}}]}:{})});
+  const web=searchOn();
+  let r=await geminiRun(mkBody(web));
+  if(web&&r.status===400)r=await geminiRun(mkBody(false));   /* this model or key cannot search: answer without it */
   if(r.status!==200)throw fail('gemini',r);
   const cand=JSON.parse(r.text).candidates;
   const parts=(cand&&cand[0]&&cand[0].content&&cand[0].content.parts)||[];
-  return parts.filter(p=>!p.thought).map(p=>p.text||'').join('');
+  let out=parts.filter(p=>!p.thought).map(p=>p.text||'').join('');
+  const ch=((cand&&cand[0]&&cand[0].groundingMetadata&&cand[0].groundingMetadata.groundingChunks)||[]).filter(c=>c.web&&c.web.uri).slice(0,3);
+  if(out&&ch.length)out+='\n\nSources: '+ch.map(c=>(c.web.title||'link')+' '+c.web.uri).join(' | ');
+  return out;
 }
 let orFree=null;
 async function openRouterFreeList(){
@@ -679,6 +741,8 @@ async function ask(history,img){
   if(brain==='groq'||brain==='gemini'){const i=order.findIndex(x=>x[0]===brain);if(i>0)order.unshift(order.splice(i,1)[0])}
   else if(brain!=='auto'&&CONN[brain])order.unshift([brain,viaConn(brain)]);
   connected.filter(id=>CONN[id]&&id!==brain).forEach(id=>order.push([id,viaConn(id)]));
+  const fresh=/\b(today|now|latest|news|price|weather|score|stock|rate|who won|current|this week|tonight)\b|আজ|এখন|খবর|দাম|আবহাওয়া|সর্বশেষ|রেট/i.test(messages[messages.length-1].content);
+  if(fresh&&searchOn()&&(connected.includes('gemini')||builtin.includes('gemini'))){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
   if(media.length){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
   const fails=[];
   for(const [id,f] of order){
@@ -797,7 +861,8 @@ async function testKey(id){
     if(id==='gemini')return await geminiRun({contents:[{role:'user',parts:[{text:'hi'}]}],generationConfig:{maxOutputTokens:64}});
     if(id==='anthropic')return await native('anthropic',modelOf(id),{model:modelOf(id),max_tokens:5,messages:[{role:'user',content:'hi'}]});
     const m=id==='groq'?(modelPref('groq')||GROQ_TEXT):modelOf(id);
-    const r=await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    let r=await native(id,m,{model:m,max_tokens:5,messages:[{role:'user',content:'hi'}]});
+    if(id==='groq'&&(r.status===404||r.status===400)){const g=await groqPick();if(g)return g}
     if(id==='openrouter'&&!modelPref('openrouter')&&(r.status===404||r.status===400)){const f=await freeOpenRouter();if(f)return f}
     return r;
   }catch(e){return{status:0,text:'{}'}}
@@ -810,7 +875,7 @@ $('cfSave').onclick=async()=>{
   const keepKey=!k&&!KEYONLY[id]&&connected.includes(id);   /* only changing the model of a saved connection */
   if(!keepKey&&k.length<8){msg('That key looks too short.');return}
   const det=(isCustom(id)||keepKey)?'':detectProvider(k);
-  if(det&&det!==id){note='That looks like a '+nameOf(det)+' key, so I connected it to '+nameOf(det)+'. ';id=connId=det;switched=true;$('cfTitle').textContent='Connect '+nameOf(id)}
+  if(det&&det!==id){note='That looks like a '+nameOf(det)+' key, so I connected it to '+nameOf(det)+'. ';id=connId=det;switched=true;$('cfTitle').textContent='Connect '+nameOf(id);const cc=CONN[id]||KEYONLY[id];if(cc){$('cfHelp').textContent=cc.help+' It is stored encrypted on this phone.';$('cfLink').hidden=!cc.link;if(cc.link)$('cfLink').href=cc.link}}
   let payload=k;
   if(isCompat(id)){
     const u=((switched?'':$('cfUrl').value.trim())||CONN[id].url||'').replace(/\s+/g,''),m=(switched?'':$('cfModel').value.trim())||CONN[id].model||'';
@@ -923,7 +988,7 @@ function reply(text,link,chat=chats[cur]){
     const d=add('assistant',text,null,mood);
     if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.textContent=' 👉 Open';const bar=d.querySelector('.acts');bar?bar.before(a):d.append(a)}
   }
-  try{say(text.replace(/```[\s\S]*?(```|$)/g,' ').trim()||'Here is your website.')}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
+  try{say(text.split('\n\nSources:')[0].replace(/```[\s\S]*?(```|$)/g,' ').trim()||'Here is your website.')}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
 }
 
 async function send(q){
@@ -1180,6 +1245,8 @@ $('vstyle').onchange=()=>setPref('vstyle',$('vstyle').value);
   el.onchange=()=>{setPref(key,el.value);$('voiceTest').onclick()};
 });
 $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
+try{$('websearch').checked=localStorage.getItem('websearch')!=='0'}catch(e){}
+$('websearch').onchange=()=>{try{localStorage.setItem('websearch',$('websearch').checked?'1':'0')}catch(e){}};
 if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}
 applyFace();
 loadConnected();

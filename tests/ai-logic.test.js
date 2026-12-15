@@ -242,5 +242,26 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.ok(out.startsWith('[sad] I cannot watch videos') && out.includes('Google AI Studio key'));
   assert.ok(JSON.stringify(t.calls.at(-1).b).includes('cannot watch or hear it'));
 
+
+  // Groq: the default model is gone -> a model from the key's own list is used and remembered
+  t = run((p, b, model) => {
+    if (p === 'models') return [200, { data: [{ id: 'whisper-large-v3' }, { id: 'llama-3.1-8b-instant' }] }];
+    if (p === 'groq') return model === 'llama-3.1-8b-instant' ? groqOK('[happy] groq works') : [404, { error: { message: 'model does not exist' } }];
+    return [401, {}];
+  }, { brain: 'groq', connected: ['groq'] });
+  out = await t.ask([{ role: 'user', text: 'hi' }]);
+  assert.strictEqual(out, '[happy] groq works');
+
+  // Gemini: web search tool attached, sources appended; Gemma gets no tools and the system text in the message
+  t = run((p, b) => p === 'gemini' ? [200, { candidates: [{ content: { parts: [{ text: '[happy] It is sunny' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://x.test/a', title: 'x.test' } }] } }] }] : [401, {}],
+    { brain: 'gemini', connected: ['gemini'] });
+  out = await t.ask([{ role: 'user', text: 'weather today' }]);
+  assert.ok(out.startsWith('[happy] It is sunny') && out.includes('Sources: x.test https://x.test/a'));
+  assert.ok(t.calls[0].b.tools && t.calls[0].b.tools[0].google_search);
+  t = run((p, b) => p === 'gemini' ? gemOK('[happy] hi from gemma') : [401, {}], { brain: 'gemini', connected: ['gemini'], prefs: { 'model:gemini': 'gemma-3-27b-it' } });
+  out = await t.ask([{ role: 'user', text: 'hello' }]);
+  assert.strictEqual(out, '[happy] hi from gemma');
+  assert.ok(!t.calls[0].b.tools && !t.calls[0].b.systemInstruction && JSON.stringify(t.calls[0].b.contents).includes('You are Nova'));
+
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });
