@@ -232,6 +232,88 @@ window.__novaSTT=(type,data)=>{
 };
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition||(window.NovaNative&&NativeSR);
 
+/* Own recorder: the phone's speech recogniser plays a "pip" when it starts and stops, and no setting can silence it on every phone.
+   So in the app we record the microphone ourselves (silent), notice when you stop talking, and let Gemini turn the sound into text.
+   If Gemini is not available we fall back to the phone's recogniser. */
+let recBadUntil=0;
+const hasGemini=()=>connected.includes('gemini')||builtin.includes('gemini');
+const canRec=()=>!!(window.NovaNative&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&(window.AudioContext||window.webkitAudioContext));
+const pickSR=m=>(window.NovaNative&&m!=='wake'&&canRec()&&hasGemini()&&Date.now()>recBadUntil)?RecSR:SR;
+function wavOf(chunks,rate){
+  let n=0;chunks.forEach(c=>n+=c.length);
+  const all=new Float32Array(n);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length});
+  const k=rate/16000,len=Math.floor(n/k),pcm=new Int16Array(len);
+  for(let i=0;i<len;i++){const s=Math.max(-1,Math.min(1,all[Math.floor(i*k)]));pcm[i]=s<0?s*32768:s*32767}
+  const buf=new ArrayBuffer(44+len*2),v=new DataView(buf),w=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+len*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,len*2,true);
+  new Int16Array(buf,44).set(pcm);
+  let bin='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=8192)bin+=String.fromCharCode.apply(null,u.subarray(i,i+8192));
+  return btoa(bin);
+}
+class RecSR{
+  constructor(){this.lang='en-US';this.continuous=false;this.dead=false}
+  async start(){
+    const me=this;let stream,ctx;
+    const cleanup=()=>{try{me.node&&me.node.disconnect()}catch(e){}try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}try{ctx&&ctx.close()}catch(e){}};
+    me.cleanup=cleanup;
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+      if(me.dead){cleanup();return}
+      ctx=new (window.AudioContext||window.webkitAudioContext)();
+      try{if(ctx.state==='suspended')await ctx.resume()}catch(e){}
+      const src=ctx.createMediaStreamSource(stream),node=ctx.createScriptProcessor(4096,1,1);
+      me.node=node;
+      const chunks=[];let heard=0,quiet=0,spoke=false,noise=0,frames=0,total=0;const t0=Date.now();
+      let finished=false;
+      const finish=async()=>{
+        if(finished)return;finished=true;cleanup();
+        if(me.dead)return;
+        if(!spoke){me.onend&&me.onend();return}
+        me.onspeechend&&me.onspeechend();
+        let text='';
+        try{
+          const r=await geminiRun({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:wavOf(chunks,ctx.sampleRate)}},
+            {text:'Write down exactly what is said in this audio, in the language spoken (hint: '+me.lang+'). Output only the words, nothing else. If there is no clear speech, output nothing.'}]}],
+            generationConfig:{maxOutputTokens:600,temperature:0}});
+          if(r.status!==200)throw new Error('http '+r.status);
+          const parts=(JSON.parse(r.text).candidates||[{}])[0].content;
+          text=((parts&&parts.parts)||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();
+        }catch(e){
+          recBadUntil=Date.now()+60000;
+          $('cap').textContent='Silent listening needs a working Google AI Studio (Gemini) key. Using the phone\'s own listening for now.';
+        }
+        if(me.dead)return;
+        if(text&&!/^[\s.…]*$/.test(text))me.onresult&&me.onresult({results:[[{transcript:text}]]});
+        me.onend&&me.onend();
+      };
+      node.onaudioprocess=e=>{
+        if(finished)return;
+        const d=e.inputBuffer.getChannelData(0);let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];
+        const rms=Math.sqrt(s/d.length),dur=d.length/ctx.sampleRate*1000;
+        frames++;
+        if(frames<=4){noise=Math.max(noise,rms)}   /* first ~0.4 s sets the background level */
+        const thr=Math.max(0.015,noise*2.5);
+        chunks.push(new Float32Array(d));total+=dur;
+        if(rms>thr){heard+=dur;quiet=0;if(!spoke&&heard>=120){spoke=true;me.onspeechstart&&me.onspeechstart()}}
+        else{quiet+=dur;if(!spoke)heard=0}
+        if(spoke&&quiet>=1300)finish();
+        else if(!spoke&&Date.now()-t0>12000)finish();
+        else if(total>40000)finish();
+        if(!spoke&&chunks.length>8)chunks.shift();   /* keep only a little before the speech starts */
+      };
+      src.connect(node);node.connect(ctx.destination);
+    }catch(e){
+      cleanup();
+      if(me.dead)return;
+      if(!(e&&e.name==='NotAllowedError'))recBadUntil=Date.now()+60000;
+      me.onerror&&me.onerror({error:(e&&e.name==='NotAllowedError')?'not-allowed':'audio-capture'});
+      me.onend&&me.onend();
+    }
+  }
+  abort(){this.dead=true;this.cleanup&&this.cleanup()}
+}
+
 /* Voice output. In the Android app the phone's own text-to-speech is used, so every installed voice (also Bengali) shows up in Settings.
    In a browser the built-in speech is used instead. */
 class Utt{constructor(t){this.text=t;this.lang='';this.voice=null;this.pitch=1;this.rate=1;this.volume=1;this.onend=null;this.onerror=null}}
@@ -857,7 +939,7 @@ function stopRec(){if(rec){rec.onend=null;rec.abort();rec=null}$('mic').classLis
 function listen(m){
   stopRec();mode=m;
   if(!SR){if(m!=='wake')alertMsg('Voice recognition is not supported here. Open in Chrome.');return}
-  rec=new SR();rec.lang=$('lang').value;rec.continuous=m==='wake';
+  const C=pickSR(m);rec=new C();rec.lang=$('lang').value;rec.continuous=m==='wake';
   let failed=false;
   rec.onresult=e=>{
     const t=e.results[e.results.length-1][0].transcript;
