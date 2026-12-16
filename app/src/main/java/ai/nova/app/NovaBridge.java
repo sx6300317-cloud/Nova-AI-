@@ -109,6 +109,7 @@ public class NovaBridge {
         String style; // "bearer", "anthropic" or "gemini"
         if ("geminilist".equals(provider)) { doModels(id, "gemini"); return; }
         if ("transcribe".equals(provider)) { doTranscribe(id, body); return; }
+        if ("offline".equals(provider)) { doOffline(id, body); return; }
         if ("models".equals(provider)) {
             if (model != null && model.matches("[a-z0-9]{1,20}")) doModels(id, model); else deliver(id, 400, "{}");
             return;
@@ -767,6 +768,40 @@ public class NovaBridge {
 
     // ------------------------------------------------------------------ plumbing
 
+    void js(String code) { runJs(code); }
+
+    // ------------------------------------------------------------------ offline AI (runs on the phone)
+
+    private OfflineLlm offlineLlm;
+
+    private synchronized OfflineLlm offline() {
+        if (offlineLlm == null) offlineLlm = new OfflineLlm(act.getApplicationContext(), this);
+        return offlineLlm;
+    }
+
+    @JavascriptInterface public String offlineStatus() { return offline().status(); }
+    @JavascriptInterface public void offlineDownload(String url) { offline().download(url == null ? "" : url.trim()); }
+    @JavascriptInterface public void offlineCancel() { offline().cancelDownload(); }
+    @JavascriptInterface public void offlineDelete() { offline().delete(); }
+
+    @JavascriptInterface
+    public void offlinePick() {
+        act.runOnUiThread(new Runnable() { @Override public void run() { act.pickModel(); } });
+    }
+
+    void offlineImport(android.net.Uri u, String name) { offline().importUri(u, name); }
+
+    private void doOffline(String id, String body) {
+        try {
+            String prompt = new JSONObject(body).optString("prompt", "");
+            if (prompt.isEmpty() || prompt.length() > 20000) { deliver(id, 400, "{}"); return; }
+            String text = offline().generate(prompt);
+            deliver(id, 200, new JSONObject().put("text", text == null ? "" : text).toString());
+        } catch (Throwable e) {
+            try { deliver(id, 500, new JSONObject().put("error", String.valueOf(e.getMessage())).toString()); } catch (Exception ignored) { }
+        }
+    }
+
     private void runJs(final String js) {
         act.runOnUiThread(new Runnable() {
             @Override public void run() { web.evaluateJavascript(js, null); }
@@ -964,6 +999,7 @@ public class NovaBridge {
     }
 
     void shutdown() {
+        if (offlineLlm != null) offlineLlm.shutdown();
         stopStt(false);
         ui.removeCallbacks(unmuteTask);
         setBeepMuted(false);

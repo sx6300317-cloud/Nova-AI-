@@ -195,6 +195,12 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> Start live mode when I say “Hey Nova” (while this page is open)</label>
+<h2 class="sec">Offline AI (works with no internet)</h2>
+<p id="offStat" class="hint">Checking…</p>
+<div id="offBar" hidden><progress id="offProg" max="100" value="0" style="width:100%"></progress><div id="offPct" class="hint"></div></div>
+<input id="offUrl" type="url" placeholder="Model link ending in .task (empty = the small built-in choice)" style="width:100%;margin:6px 0">
+<div class="faceRow"><button id="offDl" type="button">Download (547 MB)</button><button id="offPick" type="button">Choose a file</button><button id="offDel" type="button">Delete</button></div>
+<p class="hint">A small AI that lives on this phone. It answers short questions without internet. It is much weaker than Groq or Gemini and understands English best. Use Wi-Fi to download.</p>
 <h2 class="sec">Character</h2>
 <div class="faceRow"><span class="face main" id="facePrev" aria-hidden="true"></span><button id="faceChange" type="button">Change image</button><button id="faceReset" type="button">Reset</button></div>
 <input id="faceFile" type="file" accept="image/*" hidden>
@@ -771,11 +777,26 @@ function viaConn(id){
   };
   return c.style==='an'?viaAnthropic:(m,img)=>viaOpenAIStyle(id,modelOf(id),m,img);
 }
+let offlineInfo={ready:false};
+const offlineReady=()=>!!offlineInfo.ready;
+const OFF_URL='https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
+async function viaOffline(messages){
+  const gem=/gemma/i.test(offlineInfo.name||'');
+  const sys="You are Nova, a friendly assistant. Reply briefly in the user's language.";
+  const m=messages.slice(-4).map(x=>({role:x.role==='assistant'?'assistant':'user',c:String(x.content).slice(0,700)}));
+  while(m.length&&m[0].role!=='user')m.shift();
+  const p=gem
+    ?m.map((x,i)=>'<start_of_turn>'+(x.role==='assistant'?'model':'user')+'\n'+(i===0?sys+'\n\n':'')+x.c+'<end_of_turn>\n').join('')+'<start_of_turn>model\n'
+    :'<|im_start|>system\n'+sys+'<|im_end|>\n'+m.map(x=>'<|im_start|>'+x.role+'\n'+x.c+'<|im_end|>\n').join('')+'<|im_start|>assistant\n';
+  const r=await native('offline','',{prompt:p});
+  if(r.status!==200)throw fail('offline',r);
+  let out='';try{out=String(JSON.parse(r.text).text||'')}catch(e){}
+  return out.replace(/<\|im_end\|>|<\|endoftext\|>|<end_of_turn>/g,'').trim();
+}
 const online=()=>typeof navigator==='undefined'||navigator.onLine!==false;
 const HOT={};
 function hot(id){const n=Date.now();if(id){HOT[id]=n+90000;return}const o={};for(const k in HOT)if(HOT[k]>n)o[k]=1;return o}
 async function ask(history,img){
-  if(!online()){const e=Error('offline');e.offline=true;throw e}
   const media=(history[history.length-1]||{}).media||[];
   const messages=history.slice(-10).map(m=>({role:m.role,content:(m.text||'Look at what I attached')+(m.note||'')}));
   while(messages[0].role!=='user')messages.shift();
@@ -792,6 +813,8 @@ async function ask(history,img){
   const fresh=/\b(today|now|latest|news|price|weather|score|stock|rate|who won|current|this week|tonight)\b|আজ|এখন|খবর|দাম|আবহাওয়া|সর্বশেষ|রেট/i.test(messages[messages.length-1].content);
   if(fresh&&searchOn()&&(connected.includes('gemini')||builtin.includes('gemini'))){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
   if(media.length){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
+  if(!online()&&!offlineReady()){const e=Error('offline');e.offline=true;throw e}
+  if(offlineReady()){if(online())order.push(['offline',viaOffline]);else order.splice(0,order.length,['offline',viaOffline])}
   const fails=[];
   {
     const bad=hot();   /* AIs that just failed go to the back of the line */
@@ -802,7 +825,7 @@ async function ask(history,img){
         if(done)return;
         if(idx>=ord.length){if(!live){done=true;resolve(null)}return}
         const [id,f]=ord[idx++];live++;
-        clearTimeout(timer);timer=setTimeout(next,6000);   /* slow? ask the next AI as well */
+        clearTimeout(timer);if(id!=='offline')timer=setTimeout(next,6000);   /* slow? ask the next AI as well */
         (async()=>{
           try{
             const blind=media.length&&id!=='gemini';
@@ -832,7 +855,7 @@ async function ask(history,img){
   }
   const e=Error(fails.map(f=>f.message).join(' | ')||'empty');e.fails=fails;throw e;
 }
-function nameOf(id){return dispName(id)}
+function nameOf(id){return id==='offline'?'Offline AI':dispName(id)}
 function why(f){
   if(f.status===200)return 'sent an empty reply';
   if(f.status===0)return 'no internet connection (or blocked)';
@@ -1363,6 +1386,21 @@ $('vstyle').onchange=()=>setPref('vstyle',$('vstyle').value);
 });
 $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
 try{$('websearch').checked=localStorage.getItem('websearch')!=='0'}catch(e){}
+function offlinePaint(){
+  try{offlineInfo=JSON.parse(NovaNative.offlineStatus())}catch(e){offlineInfo={ready:false}}
+  $('offStat').textContent=offlineInfo.ready?'Ready: '+(offlineInfo.name||'model')+' ('+offlineInfo.mb+' MB). It is used when there is no internet, and as a last backup.':'No offline AI yet.';
+  $('offDel').hidden=!offlineInfo.ready;
+}
+window.__novaOffline=(type,data)=>{
+  if(type==='progress'){const [pc,mb]=String(data).split('|');$('offBar').hidden=false;if(+pc>=0){$('offProg').value=+pc;$('offPct').textContent=pc+'% ('+mb+' MB)'}else{$('offProg').removeAttribute('value');$('offPct').textContent=mb+' MB copied'}}
+  else{$('offBar').hidden=true;if(type==='error')$('offStat').textContent='⚠ '+data;else{offlinePaint();if(type==='ready')$('offStat').textContent='✓ Offline AI is ready. '+$('offStat').textContent}}
+};
+if(window.NovaNative&&NovaNative.offlineStatus){
+  offlinePaint();
+  $('offDl').onclick=()=>{$('offStat').textContent='Starting the download…';$('offBar').hidden=false;NovaNative.offlineDownload($('offUrl').value.trim()||OFF_URL)};
+  $('offPick').onclick=()=>NovaNative.offlinePick();
+  $('offDel').onclick=()=>{if(confirm('Delete the offline AI from this phone?'))NovaNative.offlineDelete()};
+}else{document.querySelectorAll('#offStat,#offUrl,#offDl,#offPick,#offDel,#offBar').forEach(e=>e.hidden=true)}
 $('websearch').onchange=()=>{try{localStorage.setItem('websearch',$('websearch').checked?'1':'0')}catch(e){}};
 if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}
 applyFace();

@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private static final int RC_CAMERA = 4;
     private static final int RC_APK = 5;
     private static final int RC_PROJ = 6;
+    private static final int RC_MODEL = 7;
 
     static MainActivity current;
     private WebView web;
@@ -231,6 +232,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RC_MODEL) {
+            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+                Uri u = data.getData();
+                String name = "model.task";
+                try (android.database.Cursor cur = getContentResolver().query(u, null, null, null, null)) {
+                    if (cur != null && cur.moveToFirst()) {
+                        int ix = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (ix >= 0) name = cur.getString(ix);
+                    }
+                } catch (Exception ignored) { }
+                bridge.offlineImport(u, name);
+            }
+            return;
+        }
         if (requestCode == RC_PROJ) {
             if (resultCode == Activity.RESULT_OK && data != null) {
                 LiveService.beginProjection(this, resultCode, data);
@@ -295,6 +310,15 @@ public class MainActivity extends Activity {
             startActivity(i);
         } catch (Exception ignored) { }
         return true;
+    }
+
+    void pickModel() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, RC_MODEL);
+        } catch (ActivityNotFoundException ignored) { }
     }
 
     /** Called from the floating bubble's X: stop the voice chat for sure, and close Nova. */

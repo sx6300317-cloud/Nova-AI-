@@ -1,0 +1,213 @@
+package ai.nova.app;
+
+import android.content.Context;
+import android.net.Uri;
+
+import com.google.mediapipe.tasks.genai.llminference.LlmInference;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import org.json.JSONObject;
+
+/** A small AI that runs on the phone itself (no internet). The model file is downloaded or chosen once. */
+final class OfflineLlm {
+    private final Context ctx;
+    private final NovaBridge bridge;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private LlmInference engine;
+    private volatile boolean cancel;
+
+    OfflineLlm(Context c, NovaBridge b) {
+        ctx = c;
+        bridge = b;
+    }
+
+    private File dir() {
+        File d = new File(ctx.getFilesDir(), "offline");
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        return d;
+    }
+
+    private File model() { return new File(dir(), "model.task"); }
+    private File nameFile() { return new File(dir(), "model.name"); }
+
+    String status() {
+        try {
+            JSONObject o = new JSONObject();
+            File f = model();
+            o.put("ready", f.isFile() && f.length() > 1000000);
+            o.put("mb", f.isFile() ? f.length() / 1048576 : 0);
+            String name = "";
+            if (nameFile().isFile()) {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(nameFile()));
+                try { name = String.valueOf(r.readLine()); } finally { r.close(); }
+            }
+            o.put("name", name);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"ready\":false}";
+        }
+    }
+
+    private void js(String type, String data) {
+        bridge.js("window.__novaOffline&&window.__novaOffline('" + type + "'," + JSONObject.quote(data) + ")");
+    }
+
+    private void saveName(String n) {
+        try {
+            FileOutputStream os = new FileOutputStream(nameFile());
+            try { os.write(n.getBytes("UTF-8")); } finally { os.close(); }
+        } catch (Exception ignored) { }
+    }
+
+    void cancelDownload() { cancel = true; }
+
+    void download(final String urlIn) {
+        cancel = false;
+        io.execute(new Runnable() {
+            @Override public void run() {
+                File part = new File(dir(), "model.part");
+                try {
+                    if (!urlIn.matches("(?i)^https://[^\\s]+$")) { js("error", "The link must start with https://"); return; }
+                    long have = part.isFile() ? part.length() : 0;
+                    String cur = urlIn;
+                    HttpURLConnection c = null;
+                    for (int hop = 0; hop < 6; hop++) {
+                        c = (HttpURLConnection) new URL(cur).openConnection();
+                        c.setInstanceFollowRedirects(false);
+                        c.setConnectTimeout(20000);
+                        c.setReadTimeout(60000);
+                        c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
+                        if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+                        int code = c.getResponseCode();
+                        if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
+                            cur = new URL(new URL(cur), c.getHeaderField("Location")).toString();
+                            if (!cur.startsWith("https://")) { js("error", "The link redirected to an unsafe address."); return; }
+                            c.disconnect();
+                            continue;
+                        }
+                        break;
+                    }
+                    int code = c.getResponseCode();
+                    if (code != 200 && code != 206) { js("error", "The download failed (code " + code + ").  The link may need a login."); return; }
+                    boolean append = code == 206;
+                    long total = c.getContentLengthLong();
+                    if (append && total > 0) total += have;
+                    if (!append) have = 0;
+                    InputStream in = c.getInputStream();
+                    OutputStream out = new FileOutputStream(part, append);
+                    try {
+                        byte[] buf = new byte[65536];
+                        long done = have, lastTick = 0;
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            if (cancel) { js("error", "Stopped. Tap download again to continue."); return; }
+                            out.write(buf, 0, n);
+                            done += n;
+                            long now = System.currentTimeMillis();
+                            if (now - lastTick > 700) {
+                                lastTick = now;
+                                js("progress", (total > 0 ? (done * 100 / total) : -1) + "|" + (done / 1048576));
+                            }
+                        }
+                    } finally {
+                        out.close();
+                        in.close();
+                    }
+                    if (part.length() < 1000000) { js("error", "The file is too small to be a model."); part.delete(); return; }
+                    closeEngine();
+                    File m = model();
+                    if (m.exists()) m.delete();
+                    if (!part.renameTo(m)) { js("error", "Could not save the model."); return; }
+                    String nm = urlIn.substring(urlIn.lastIndexOf('/') + 1);
+                    int q = nm.indexOf('?');
+                    saveName(q > 0 ? nm.substring(0, q) : nm);
+                    js("ready", "");
+                } catch (Exception e) {
+                    js("error", "Download problem: " + e.getClass().getSimpleName() + ". Check the internet and try again (it continues where it stopped).");
+                }
+            }
+        });
+    }
+
+    void importUri(final Uri uri, final String name) {
+        cancel = false;
+        io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    InputStream in = ctx.getContentResolver().openInputStream(uri);
+                    if (in == null) { js("error", "Could not open that file."); return; }
+                    File part = new File(dir(), "model.part");
+                    OutputStream out = new FileOutputStream(part, false);
+                    try {
+                        byte[] buf = new byte[65536];
+                        long done = 0, lastTick = 0;
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                            done += n;
+                            long now = System.currentTimeMillis();
+                            if (now - lastTick > 700) { lastTick = now; js("progress", "-1|" + (done / 1048576)); }
+                        }
+                    } finally {
+                        out.close();
+                        in.close();
+                    }
+                    closeEngine();
+                    File m = model();
+                    if (m.exists()) m.delete();
+                    if (!part.renameTo(m)) { js("error", "Could not save the model."); return; }
+                    saveName(name == null || name.isEmpty() ? "model.task" : name);
+                    js("ready", "");
+                } catch (Exception e) {
+                    js("error", "Could not copy the file: " + e.getClass().getSimpleName());
+                }
+            }
+        });
+    }
+
+    void delete() {
+        io.execute(new Runnable() {
+            @Override public void run() {
+                closeEngine();
+                //noinspection ResultOfMethodCallIgnored
+                model().delete();
+                //noinspection ResultOfMethodCallIgnored
+                nameFile().delete();
+                //noinspection ResultOfMethodCallIgnored
+                new File(dir(), "model.part").delete();
+                js("status", "");
+            }
+        });
+    }
+
+    private synchronized void closeEngine() {
+        if (engine != null) { try { engine.close(); } catch (Throwable ignored) { } engine = null; }
+    }
+
+    /** Runs the model. The first call also loads it, which can take a little while. */
+    synchronized String generate(String prompt) throws Exception {
+        if (!model().isFile()) throw new IllegalStateException("no model");
+        if (engine == null) {
+            LlmInference.LlmInferenceOptions opts = LlmInference.LlmInferenceOptions.builder()
+                    .setModelPath(model().getAbsolutePath())
+                    .setMaxTokens(1024)
+                    .build();
+            engine = LlmInference.createFromOptions(ctx, opts);
+        }
+        return engine.generateResponse(prompt);
+    }
+
+    void shutdown() {
+        closeEngine();
+        io.shutdownNow();
+    }
+}

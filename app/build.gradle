@@ -37,6 +37,7 @@ android {
         targetSdk 34
         versionCode 1
         versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }   // keeps the app smaller; nearly every modern phone is arm64
 
         buildConfigField 'String', 'GROQ_KEY', "\"${scramble(secret('GROQ_API_KEY'), appIdValue)}\""
         buildConfigField 'String', 'GEMINI_KEY', "\"${scramble(secret('GEMINI_API_KEY'), appIdValue)}\""
@@ -74,6 +75,7 @@ android {
 
 dependencies {
     implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'com.google.mediapipe:tasks-genai:0.10.24'
 }
 
 if (secret('GROQ_API_KEY').isEmpty() || secret('GEMINI_API_KEY').isEmpty()) {

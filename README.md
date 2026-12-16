@@ -70,3 +70,6 @@ in chat** (create new ones in Groq Console / Google AI Studio and update the two
 
 ## Tools the AI can use
 Say "open YouTube", "গুগল খোলো", "search for ...", or ask for a picture, alarm, call (opens the dialer) or a settings page. The AI does this with tags such as `[open: Google]` or `[image: a red car]`. Pictures come from the free Pollinations service (about one picture per 15 seconds). Videos cannot be made without a paid service.
+
+## Offline AI
+Settings, Offline AI: download a small model (default: Qwen2.5 0.5B, 547 MB) or choose a `.task` file already on the phone. It then answers with no internet (and is a last backup when online AIs fail). Runs with Google's MediaPipe LLM Inference. Small models are far weaker than Groq or Gemini.
