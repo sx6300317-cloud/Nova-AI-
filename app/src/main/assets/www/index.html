@@ -139,6 +139,14 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 .pic{margin-top:8px}
 .pic img{max-width:100%;border-radius:12px;display:block}
 .pic button{margin-top:6px;border:0;border-radius:999px;padding:7px 12px;background:#12b8a6;color:#fff;font:inherit;font-size:13px}
+.tplayer{position:fixed;z-index:60;left:12px;right:12px;top:max(10px,env(safe-area-inset-top));max-width:616px;margin:auto;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:18px;background:var(--card);color:var(--ink);box-shadow:0 6px 24px #0003}
+.tplayer button{border:0;border-radius:50%;width:40px;height:40px;flex:none;background:var(--ink);color:var(--bg);font-size:16px}
+.tplayer .tpx{background:none;color:var(--ink);font-size:18px}
+.tplayer .tpt{font-size:13px;min-width:44px;font-variant-numeric:tabular-nums}
+.tplayer canvas{flex:1;height:36px;min-width:60px;touch-action:none;cursor:pointer}
+#recBar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:999px;background:var(--card);margin-bottom:6px}
+#recBar button{border:0;border-radius:50%;width:38px;height:38px;flex:none;background:var(--bg);color:var(--ink);font-size:15px}
+#recBar canvas{flex:1;height:32px;min-width:60px}
 </style>
 </head>
 <body>
@@ -343,13 +351,15 @@ class RecSR{
         if(finished)return;
         const d=e.inputBuffer.getChannelData(0);let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];
         const rms=Math.sqrt(s/d.length),dur=d.length/ctx.sampleRate*1000;
+        if(window.__lvl)window.__lvl(rms);
         frames++;
         if(frames<=6)noise=Math.min(noise,rms);   /* the quietest moment of the first ~0.5 s is the background level */
         const thr=Math.max(0.005,Math.min(noise,0.05)*2.2);
         chunks.push(new Float32Array(d));total+=dur;
         if(rms>thr){heard+=dur;quiet=0;if(!spoke&&heard>=80){spoke=true;me.onspeechstart&&me.onspeechstart()}}
         else{quiet+=dur;if(!spoke)heard=0}
-        if(spoke&&quiet>=1500)finish();
+        if(me.force)finish();
+        else if(spoke&&quiet>=1500)finish();
         else if(!spoke&&Date.now()-t0>12000)finish();
         else if(total>40000)finish();
         if(!spoke&&chunks.length>8)chunks.shift();   /* keep only a little before the speech starts */
@@ -362,12 +372,14 @@ class RecSR{
       me.onend&&me.onend();
     }
   }
+  finishNow(){this.force=true}
   abort(){this.dead=true;this.cleanup&&this.cleanup()}
 }
 
 /* Voice output. In the Android app the phone's own text-to-speech is used, so every installed voice (also Bengali) shows up in Settings.
    In a browser the built-in speech is used instead. */
 class Utt{constructor(t){this.text=t;this.lang='';this.voice=null;this.pitch=1;this.rate=1;this.volume=1;this.onend=null;this.onerror=null}}
+const renderWait={};let renderId=0;
 const nativeSynth={
   _v:[],_cur:null,speaking:false,onvoiceschanged:null,
   getVoices(){return this._v},
@@ -377,6 +389,8 @@ const nativeSynth={
 let synth=window.NovaNative&&NovaNative.ttsInit?nativeSynth:window.speechSynthesis;
 const makeUtt=t=>synth===nativeSynth?new Utt(t):new SpeechSynthesisUtterance(t);
 window.__novaTTS=(type,data)=>{
+  if(type==='rendered'){const i=String(data).indexOf('|');const w=renderWait[String(data).slice(0,i)];if(w)w.ok(String(data).slice(i+1));return}
+  if(type==='renderfail'){const w=renderWait[String(data)];if(w)w.no();return}
   if(type==='voices'){try{nativeSynth._v=JSON.parse(data)}catch(e){}nativeSynth.onvoiceschanged&&nativeSynth.onvoiceschanged();return}
   if(type==='unavailable'){synth=window.speechSynthesis;if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}return}
   const u=nativeSynth._cur;nativeSynth._cur=null;nativeSynth.speaking=false;
@@ -447,6 +461,73 @@ function copyText(t){
   try{document.execCommand('copy')}catch(e){}a.remove();return Promise.resolve();
 }
 /* Read-aloud player: play/pause, jump a sentence back or forward, or drag the slider to any sentence. */
+/* Player at the top of the screen, like a voice message: play/pause, time, a waveform you can tap or drag to jump anywhere. */
+let TP=null;
+function closeTopPlayer(){if(!TP)return;const p=TP;TP=null;try{p.audio&&p.audio.pause()}catch(e){}p.el.remove();p.btn&&p.btn.classList.remove('on');cancelAnimationFrame(p.raf);resume()}
+function fmtT(s){s=Math.max(0,Math.floor(s||0));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+async function peaksOf(url,n){
+  try{
+    const buf=await (await fetch(url)).arrayBuffer();
+    const ac=new (window.AudioContext||window.webkitAudioContext)();
+    const d=await ac.decodeAudioData(buf);ac.close&&ac.close();
+    const ch=d.getChannelData(0),step=Math.max(1,Math.floor(ch.length/n)),out=[];
+    for(let i=0;i<n;i++){let m=0;for(let j=i*step;j<Math.min(ch.length,(i+1)*step);j+=8){const a=Math.abs(ch[j]);if(a>m)m=a}out.push(m)}
+    const mx=Math.max(...out,0.001);return out.map(v=>v/mx);
+  }catch(e){return Array.from({length:n},(_,i)=>0.25+0.2*Math.sin(i/3))}
+}
+async function openTopPlayer(text,btn){
+  if(TP){const same=TP.btn===btn;closeTopPlayer();if(same)return}
+  try{synth.cancel()}catch(e){}stopRec();
+  const el=document.createElement('div');el.className='tplayer';
+  el.innerHTML='<button class="tpp" aria-label="Play or pause">⏳</button><span class="tpt">…</span><canvas class="tpc" aria-label="Position"></canvas><button class="tpx" aria-label="Close">✕</button>';
+  document.body.append(el);
+  const P=TP={el,btn,audio:null,peaks:null,raf:0};btn.classList.add('on');
+  const pp=el.querySelector('.tpp'),tm=el.querySelector('.tpt'),cv=el.querySelector('canvas');
+  el.querySelector('.tpx').onclick=closeTopPlayer;
+  tm.textContent='Preparing voice…';
+  const id=String(++renderId);
+  const url=await new Promise(ok=>{
+    const to=setTimeout(()=>{delete renderWait[id];ok(null)},90000);
+    renderWait[id]={ok:u=>{clearTimeout(to);delete renderWait[id];ok(u)},no:()=>{clearTimeout(to);delete renderWait[id];ok(null)}};
+    const v=synth.getVoices().find(v=>v.name===$('voice').value),st=VSTYLES[$('vstyle').value]||VSTYLES.natural,cl=(x,a,b)=>Math.min(b,Math.max(a,x));
+    try{NovaNative.ttsRender(id,text.split('\n\nSources:')[0].replace(/```[\s\S]*?(```|$)/g,' ').trim(),v?v.name:'',v?v.lang:$('lang').value,cl(st[1]*(+$('vrate').value||1),0.3,3),cl(st[0]*(+$('vpitch').value||1),0.1,2))}catch(e){clearTimeout(to);ok(null)}
+  });
+  if(TP!==P)return;
+  if(!url){closeTopPlayer();togglePlayer(btn.closest('.acts')||btn.parentElement,text,btn);return}   /* could not render: use the sentence player */
+  const a=P.audio=new Audio(url);a.volume=Math.min(1,Math.max(0,+$('vvol').value||1));
+  P.peaks=await peaksOf(url,90);if(TP!==P)return;
+  const W=()=>{const r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==w*r){cv.width=w*r;cv.height=h*r}return[cv.getContext('2d'),w*r,h*r]};
+  const draw=()=>{
+    const [g,w,h]=W();g.clearRect(0,0,w,h);const n=P.peaks.length,bw=w/n,pr=a.duration?a.currentTime/a.duration:0,st=getComputedStyle(document.body);
+    for(let i=0;i<n;i++){const bh=Math.max(3,P.peaks[i]*h*.9);g.fillStyle=(i/n<=pr)?st.getPropertyValue('--ink')||'#000':(st.getPropertyValue('--soft')||'#888');g.globalAlpha=(i/n<=pr)?1:.45;g.fillRect(i*bw+bw*.2,(h-bh)/2,Math.max(1,bw*.6),bh)}
+    g.globalAlpha=1;tm.textContent=fmtT(a.currentTime);
+    pp.textContent=a.paused?'▶':'⏸';
+    P.raf=requestAnimationFrame(draw);
+  };
+  const seek=e=>{const r=cv.getBoundingClientRect();if(a.duration)a.currentTime=Math.min(a.duration-.05,Math.max(0,(e.clientX-r.left)/r.width*a.duration))};
+  let drag=false;cv.onpointerdown=e=>{drag=true;cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);seek(e)};cv.onpointermove=e=>{if(drag)seek(e)};cv.onpointerup=cv.onpointercancel=()=>{drag=false};
+  pp.onclick=()=>{a.paused?(a.ended&&(a.currentTime=0),a.play()):a.pause()};
+  a.onended=()=>{pp.textContent='▶'};
+  draw();a.play().catch(()=>{});
+}
+function recBarShow(on,rec){
+  let b=$('recBar');
+  if(!on){if(b)b.remove();window.__lvl=null;return}
+  if(b)return;
+  b=document.createElement('div');b.id='recBar';
+  b.innerHTML='<button class="rx" aria-label="Cancel">✕</button><canvas></canvas><button class="rs" aria-label="Stop">■</button>';
+  $('bar').prepend(b);
+  const cv=b.querySelector('canvas'),lv=[];
+  window.__lvl=r=>{
+    lv.push(Math.min(1,r*9));if(lv.length>70)lv.shift();
+    const dp=window.devicePixelRatio||1,w=cv.clientWidth*dp,h=cv.clientHeight*dp;if(cv.width!==w){cv.width=w;cv.height=h}
+    const g=cv.getContext('2d');g.clearRect(0,0,w,h);g.fillStyle=getComputedStyle(document.body).getPropertyValue('--ink')||'#000';
+    const bw=w/70;lv.forEach((v,i)=>{const bh=Math.max(3*dp,v*h);g.fillRect((70-lv.length+i)*bw+bw*.25,(h-bh)/2,bw*.5,bh)});
+  };
+  b.querySelector('.rx').onclick=()=>{stopRec()};
+  b.querySelector('.rs').onclick=()=>{const r=curRec();r&&(r.finishNow?r.finishNow():r.abort())};
+}
+const curRec=()=>rec;
 function sentencesOf(t){
   const a=String(t).replace(/\s+/g,' ').trim().split(/(?<=[.!?।॥…])\s+/).filter(s=>s.trim());
   return a.length?a:[String(t)];
@@ -481,7 +562,7 @@ function actions(text){
   mk('copy','Copy',b=>{copyText(text);b.innerHTML=svg('ok');setTimeout(()=>b.innerHTML=svg('copy'),1500)});
   const up=mk('up','Good reply',()=>{up.classList.toggle('on');down.classList.remove('on')});
   const down=mk('up','Bad reply',()=>{down.classList.toggle('on');up.classList.remove('on')},'dn');
-  mk('say','Read aloud',b=>{if(synth)togglePlayer(bar,text,b)});
+  mk('say','Read aloud',b=>{if(!synth)return;if(window.NovaNative&&NovaNative.ttsRender&&synth===nativeSynth)openTopPlayer(text,b);else togglePlayer(bar,text,b)});
   mk('share','Share',()=>{if(window.NovaNative&&NovaNative.share)NovaNative.share(text);else copyText(text)});
   return bar;
 }
@@ -1173,7 +1254,7 @@ function speakText(text,done){
 }
 
 /* voice: mode = dictate | live | wake */
-function stopRec(){if(rec){rec.onend=null;rec.abort();rec=null}$('mic').classList.remove('on')}
+function stopRec(){if(rec){rec.onend=null;rec.abort();rec=null}$('mic').classList.remove('on');try{recBarShow(false)}catch(e){}}
 function listen(m){
   stopRec();mode=m;
   if(!SR){if(m!=='wake')alertMsg('Voice recognition is not supported here. Open in Chrome.');return}
@@ -1188,9 +1269,9 @@ function listen(m){
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
   rec.onspeechend=()=>$('orb').style.scale=1;
   rec.onerror=e=>{if(e.error==='not-allowed'){failed=true;alertMsg('Microphone access was blocked. Try opening the file in your browser.')}};
-  rec.onend=()=>{$('mic').classList.remove('on');rec=null;if(!failed&&mode!=='dictate')setTimeout(resume,400)};
+  rec.onend=()=>{$('mic').classList.remove('on');try{recBarShow(false)}catch(e){}rec=null;if(!failed&&mode!=='dictate')setTimeout(resume,400)};
   rec.start();
-  if(m==='dictate')$('mic').classList.add('on');
+  if(m==='dictate'){$('mic').classList.add('on');recBarShow(true,rec)}
   if(m==='live')$('status').textContent='Listening…';
 }
 function resume(){

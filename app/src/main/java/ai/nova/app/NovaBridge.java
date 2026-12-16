@@ -484,8 +484,12 @@ public class NovaBridge {
                             ttsReady = true;
                             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                                 @Override public void onStart(String utteranceId) { }
-                                @Override public void onDone(String utteranceId) { ttsEvent("done", utteranceId); }
-                                @Override public void onError(String utteranceId) { ttsEvent("error", utteranceId); }
+                                @Override public void onDone(String utteranceId) {
+                                    if (utteranceId != null && utteranceId.startsWith("r")) renderDone(utteranceId, true); else ttsEvent("done", utteranceId);
+                                }
+                                @Override public void onError(String utteranceId) {
+                                    if (utteranceId != null && utteranceId.startsWith("r")) renderDone(utteranceId, false); else ttsEvent("error", utteranceId);
+                                }
                             });
                             pushVoices();
                         }
@@ -559,6 +563,60 @@ public class NovaBridge {
                     }
                 } catch (Exception e) {
                     runJs("window.__novaTTS&&window.__novaTTS('error','')");
+                }
+            }
+        });
+    }
+
+    /** Turns text into a sound file with the phone's own voice (works offline) so the page can play it with a time bar. */
+    @JavascriptInterface
+    public void ttsRender(final String reqId, final String text, final String voiceName, final String lang,
+                          final double rate, final double pitch) {
+        if (text == null || text.isEmpty() || reqId == null || !reqId.matches("[0-9]{1,9}")) return;
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (tts == null || !ttsReady) { runJs("window.__novaTTS&&window.__novaTTS('renderfail','" + reqId + "')"); return; }
+                try {
+                    ttsSeq++;
+                    try { tts.stop(); } catch (Exception ignored) { }
+                    Voice v = (voiceName == null || voiceName.isEmpty()) ? null : ttsVoices.get(voiceName);
+                    if (v != null) tts.setVoice(v);
+                    else if (lang != null && !lang.isEmpty()) tts.setLanguage(Locale.forLanguageTag(lang));
+                    tts.setSpeechRate((float) Math.max(0.3, Math.min(3.0, rate)));
+                    tts.setPitch((float) Math.max(0.1, Math.min(2.0, pitch)));
+                    File f = new File(act.getCacheDir(), "tts_" + reqId + ".wav");
+                    String t = text.length() > 3900 ? text.substring(0, 3900) : text;
+                    if (tts.synthesizeToFile(t, new Bundle(), f, "r" + reqId) != TextToSpeech.SUCCESS) {
+                        runJs("window.__novaTTS&&window.__novaTTS('renderfail','" + reqId + "')");
+                    }
+                } catch (Exception e) {
+                    runJs("window.__novaTTS&&window.__novaTTS('renderfail','" + reqId + "')");
+                }
+            }
+        });
+    }
+
+    private void renderDone(final String utteranceId, final boolean ok) {
+        final String reqId = utteranceId.substring(1);
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                File f = new File(act.getCacheDir(), "tts_" + reqId + ".wav");
+                try {
+                    if (!ok || !f.isFile() || f.length() < 100 || f.length() > 24L * 1024 * 1024) {
+                        runJs("window.__novaTTS&&window.__novaTTS('renderfail','" + reqId + "')");
+                        return;
+                    }
+                    java.io.FileInputStream in = new java.io.FileInputStream(f);
+                    byte[] data = new byte[(int) f.length()];
+                    int off = 0;
+                    try { while (off < data.length) { int n = in.read(data, off, data.length - off); if (n < 0) break; off += n; } } finally { in.close(); }
+                    String b64 = Base64.encodeToString(data, Base64.NO_WRAP);
+                    runJs("window.__novaTTS&&window.__novaTTS('rendered','" + reqId + "|data:audio/wav;base64," + b64 + "')");
+                } catch (Exception e) {
+                    runJs("window.__novaTTS&&window.__novaTTS('renderfail','" + reqId + "')");
+                } finally {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
                 }
             }
         });
