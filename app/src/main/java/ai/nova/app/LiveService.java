@@ -45,6 +45,9 @@ public class LiveService extends Service {
 
     static LiveService inst;
     static Listener listener;
+    /** Actions from the bubble (mute, end, screen_on ...). The page picks them up by asking, so it works even when the page is in the background. */
+    static final java.util.concurrent.ConcurrentLinkedQueue<String> actions = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    static volatile byte[] face;
     static volatile boolean appVisible = true;
     private static boolean muted = false;
     private static int pendingCode = 0;
@@ -89,6 +92,8 @@ public class LiveService extends Service {
         muted = m;
         if (inst != null) inst.refresh();
     }
+
+    static void emit(String a) { actions.add(a); }
 
     static boolean isSharing() { return inst != null && inst.sharing; }
 
@@ -188,12 +193,28 @@ public class LiveService extends Service {
     private void ensureOrb() {
         if (orb != null) return;
         final int size = dp(54);
-        View v = new View(this);
+        android.widget.ImageView v = new android.widget.ImageView(this);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Color.WHITE, Color.rgb(176, 205, 255)});
         g.setShape(GradientDrawable.OVAL);
-        g.setStroke(dp(1), Color.argb(60, 0, 0, 0));
+        g.setStroke(dp(2), Color.WHITE);
         v.setBackground(g);
+        v.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        v.setClipToOutline(true);
+        v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
         v.setElevation(dp(6));
+        try {
+            Bitmap logo = null;
+            byte[] f = face;
+            if (f != null) logo = android.graphics.BitmapFactory.decodeByteArray(f, 0, f.length);
+            if (logo == null) {
+                android.graphics.drawable.Drawable d = getPackageManager().getApplicationIcon(getPackageName());
+                logo = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas c = new android.graphics.Canvas(logo);
+                d.setBounds(0, 0, 192, 192);
+                d.draw(c);
+            }
+            v.setImageBitmap(logo);
+        } catch (Exception ignored) { }
         DisplayMetrics dm = getResources().getDisplayMetrics();
         orbParams = new WindowManager.LayoutParams(size, size, overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -288,11 +309,11 @@ public class LiveService extends Service {
             return;
         }
         if ("end".equals(a)) {
-            if (listener != null) listener.onAction("end");
+            emit("end");
             stopSelf();
             return;
         }
-        if (listener != null) listener.onAction(a);
+        emit(a);
     }
 
     private void openApp(boolean askScreen) {
@@ -338,7 +359,7 @@ public class LiveService extends Service {
             sharing = true;
             stoppingCapture = false;
             main.postDelayed(tick, 500);
-            if (listener != null) listener.onAction("screen_on");
+            emit("screen_on");
             refresh();
         } catch (Exception e) {
             stopCapture(true);

@@ -67,3 +67,6 @@ in chat** (create new ones in Groq Console / Google AI Studio and update the two
 - Start live chat and leave the app: a round bubble floats over other apps (needs "Display over other apps"). Tap it to open a bar: open Nova, share screen, mute, end. Tap the bubble again to close the bar; drag it to move.
 - Screen share: the newest picture of the screen is sent with your next question to Gemini.
 - The microphone now stays open during a live chat (no click between turns) and button click sounds are off.
+
+## Tools the AI can use
+Say "open YouTube", "গুগল খোলো", "search for ...", or ask for a picture, alarm, call (opens the dialer) or a settings page. The AI does this with tags such as `[open: Google]` or `[image: a red car]`. Pictures come from the free Pollinations service (about one picture per 15 seconds). Videos cannot be made without a paid service.

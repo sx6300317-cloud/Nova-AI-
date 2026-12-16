@@ -785,9 +785,7 @@ public class NovaBridge {
     public void liveStart() {
         act.runOnUiThread(new Runnable() {
             @Override public void run() {
-                LiveService.listener = new LiveService.Listener() {
-                    @Override public void onAction(String a) { liveEvent(a); }
-                };
+                LiveService.actions.clear();
                 try {
                     if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(act) && !askedOverlay) {
                         askedOverlay = true;
@@ -799,6 +797,145 @@ public class NovaBridge {
                 LiveService.start(act);
             }
         });
+    }
+
+    @JavascriptInterface
+    public String pollLive() {
+        String a = LiveService.actions.poll();
+        return a == null ? "" : a;
+    }
+
+    @JavascriptInterface
+    public void liveFace(String dataUrl) {
+        try {
+            if (dataUrl == null || !dataUrl.startsWith("data:image") || dataUrl.length() > 3000000) { LiveService.face = null; return; }
+            LiveService.face = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.DEFAULT);
+        } catch (Exception e) { LiveService.face = null; }
+    }
+
+    /** Does something on the phone for the person: open an app or page, search, dial, set an alarm, open a settings page. */
+    @JavascriptInterface
+    public String launch(String kind, String arg) {
+        try {
+            if (kind == null || arg == null) return "ERR";
+            arg = arg.trim();
+            if (arg.isEmpty() || arg.length() > 300) return "ERR";
+            Intent i = null;
+            String done = arg;
+            switch (kind) {
+                case "open": {
+                    String low = arg.toLowerCase(Locale.ROOT).replaceAll("^(the|app)\\s+", "");
+                    android.content.pm.PackageManager pm = act.getPackageManager();
+                    Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                    String bestPkg = null; int bestScore = 0;
+                    for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(main, 0)) {
+                        String label = String.valueOf(r.loadLabel(pm)).toLowerCase(Locale.ROOT);
+                        int score = label.equals(low) ? 3 : (label.startsWith(low) ? 2 : (label.contains(low) ? 1 : 0));
+                        if (score > bestScore) { bestScore = score; bestPkg = r.activityInfo.packageName; }
+                    }
+                    if (bestPkg != null) { i = pm.getLaunchIntentForPackage(bestPkg); break; }
+                    String url = siteFor(low);
+                    if (url != null) { i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)); break; }
+                    return "ERR:notfound";
+                }
+                case "web": {
+                    String u = arg.matches("(?i)^https?://.*") ? arg : "https://" + arg;
+                    if (!u.matches("(?i)^https?://[^\\s]+$")) return "ERR";
+                    i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u));
+                    break;
+                }
+                case "search":
+                    i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=" + java.net.URLEncoder.encode(arg, "UTF-8")));
+                    break;
+                case "call": {
+                    String num = arg.replaceAll("[^0-9+]", "");
+                    if (num.length() < 3) return "ERR";
+                    i = new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + num));   // opens the dialer; the person presses call
+                    done = num;
+                    break;
+                }
+                case "alarm": {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,2})\\s*[:.]\\s*(\\d{2})").matcher(arg);
+                    if (!m.find()) return "ERR";
+                    int h = Integer.parseInt(m.group(1)), mi = Integer.parseInt(m.group(2));
+                    if (h > 23 || mi > 59) return "ERR";
+                    i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, h)
+                            .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, mi)
+                            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true);
+                    done = String.format(Locale.ROOT, "%02d:%02d", h, mi);
+                    break;
+                }
+                case "settings": {
+                    String s = arg.toLowerCase(Locale.ROOT);
+                    String act2 = s.contains("wifi") || s.contains("wi-fi") ? android.provider.Settings.ACTION_WIFI_SETTINGS
+                            : s.contains("bluetooth") ? android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
+                            : s.contains("display") || s.contains("bright") ? android.provider.Settings.ACTION_DISPLAY_SETTINGS
+                            : s.contains("sound") || s.contains("volume") ? android.provider.Settings.ACTION_SOUND_SETTINGS
+                            : s.contains("location") || s.contains("gps") ? android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS
+                            : s.contains("battery") ? android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
+                            : android.provider.Settings.ACTION_SETTINGS;
+                    i = new Intent(act2);
+                    break;
+                }
+                default:
+                    return "ERR";
+            }
+            if (i == null) return "ERR";
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+            return "OK:" + done;
+        } catch (android.content.ActivityNotFoundException e) {
+            return "ERR:notfound";
+        } catch (Exception e) {
+            return "ERR";
+        }
+    }
+
+    private static String siteFor(String name) {
+        if (name.contains("google")) return "https://www.google.com";
+        if (name.contains("youtube")) return "https://m.youtube.com";
+        if (name.contains("facebook")) return "https://m.facebook.com";
+        if (name.contains("gmail")) return "https://mail.google.com";
+        if (name.contains("map")) return "https://maps.google.com";
+        if (name.contains("whatsapp")) return "https://web.whatsapp.com";
+        if (name.contains("instagram")) return "https://www.instagram.com";
+        if (name.contains("twitter") || name.equals("x")) return "https://x.com";
+        if (name.contains("wikipedia")) return "https://www.wikipedia.org";
+        if (name.matches("[a-z0-9-]+(\\.[a-z0-9-]+)+(/\\S*)?")) return "https://" + name;
+        return null;
+    }
+
+    /** Saves a file made in the page (for example a picture) into the Downloads folder. */
+    @JavascriptInterface
+    public String saveFile(String name, String mime, String b64) {
+        try {
+            byte[] data = Base64.decode(b64, Base64.DEFAULT);
+            if (data.length == 0 || data.length > 30 * 1024 * 1024) return "ERR";
+            String fn = (name == null ? "" : name).replaceAll("[^A-Za-z0-9._-]", "_");
+            if (fn.isEmpty()) fn = "nova-file";
+            String mt = (mime != null && mime.matches("(image|video|audio|text)/[a-z0-9.+-]+")) ? mime : "application/octet-stream";
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fn);
+                cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mt);
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                android.net.Uri u = act.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (u == null) return "ERR";
+                OutputStream os = act.getContentResolver().openOutputStream(u);
+                if (os == null) return "ERR";
+                try { os.write(data); } finally { os.close(); }
+                return "OK:Downloads/" + fn;
+            }
+            File dir = act.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) return "ERR";
+            dir.mkdirs();
+            java.io.FileOutputStream os = new java.io.FileOutputStream(new File(dir, fn));
+            try { os.write(data); } finally { os.close(); }
+            return "OK:" + fn;
+        } catch (Exception e) {
+            return "ERR";
+        }
     }
 
     @JavascriptInterface
