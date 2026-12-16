@@ -517,7 +517,8 @@ function command(q){
 }
 
 function frame(){
-  if(screenNative&&window.NovaNative&&NovaNative.screenFrame){try{const f=NovaNative.screenFrame();if(f)return f}catch(e){}}
+  window.__shot=false;
+  if(screenNative&&window.NovaNative&&NovaNative.screenFrame){try{const f=NovaNative.screenFrame();if(f){window.__shot=true;return f}}catch(e){}}
   if(!stream||!$('vid').videoWidth)return null;
   const c=document.createElement('canvas'),v=$('vid');
   c.width=640;c.height=640*v.videoHeight/v.videoWidth;
@@ -671,6 +672,7 @@ async function viaAnthropic(messages,img){
    So try the models that are free today, remember the one that works, and ask Google for its list if none do. */
 const GEM_STATIC=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.6-flash','gemini-3.8-flash','gemini-2.5-flash','gemini-2.5-flash-lite'];
 const gemMissing=r=>r.status===404||(r.status===400&&/model|not found|not supported|unavailable/i.test(r.text));
+let GEM_THINK=-1;
 async function geminiRun(body){
   const tried=new Set();let last=null;
   let saved='';try{saved=localStorage.getItem('geminiModel')||''}catch(e){}
@@ -685,6 +687,7 @@ async function geminiRun(body){
         b.contents=body.contents.map((c,i)=>i===0?{role:c.role,parts:[{text:sys+'\n\n'},...c.parts]}:c);
       }
       if(/^gemma/i.test(m)&&b.tools){b=Object.assign({},b);delete b.tools}   /* Gemma cannot use tools */
+      if(GEM_THINK>=0&&/^gemini-2\.5-flash(?!-lite)/i.test(m)){b=Object.assign({},b);b.generationConfig=Object.assign({},b.generationConfig,{thinkingConfig:{thinkingBudget:GEM_THINK}})}   /* less thinking = faster */
       const r=await native('gemini',m,b);r.model=m;last=r;
       if(r.status===200){try{localStorage.setItem('geminiModel',m)}catch(e){}return r}
       if(!(gemMissing(r)||r.status===429))return r;   /* key problem, network or server error: other models will not help */
@@ -711,8 +714,14 @@ async function viaGemini(messages,img,media){
   const contents=messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   if(img)contents[contents.length-1].parts.unshift({inlineData:{mimeType:img.slice(5,img.indexOf(';')),data:img.split(',')[1]}});
   (media||[]).forEach(m=>contents[contents.length-1].parts.unshift({inlineData:{mimeType:m.mime,data:m.data}}));
-  const mkBody=web=>({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:8192,temperature:.7},...(web?{tools:[{google_search:{}}]}:{})});
-  const web=searchOn();
+  const shot=!!img&&window.__shot===true;
+  if(shot){   /* a live screenshot: tell the AI exactly what it is, so it reads the screen carefully */
+    const tp=contents[contents.length-1].parts.find(p=>p.text!==undefined);
+    if(tp)tp.text="(The picture is a live screenshot of the user's phone screen right now. Read all visible text in any language, name the app and the screen, notice buttons, errors and numbers, and answer exactly what they ask. If they ask what to do, say which button to tap and where.)\n\n"+tp.text;
+  }
+  GEM_THINK=shot?512:(img||media&&media.length?1024:((()=>{try{return $('live').hidden}catch(e){return true}})()?-1:0));   /* thinking costs time: little for the screen, none while talking */
+  const mkBody=web=>({systemInstruction:{parts:[{text:SYS}]},contents,generationConfig:{maxOutputTokens:shot?1500:8192,temperature:shot?.4:.7},...(web?{tools:[{google_search:{}}]}:{})});
+  const web=searchOn()&&!shot;   /* searching the web is slow and not needed to read the screen */
   let r=await geminiRun(mkBody(web));
   if(web&&r.status===400)r=await geminiRun(mkBody(false));   /* this model or key cannot search: answer without it */
   if(r.status!==200)throw fail('gemini',r);

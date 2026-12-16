@@ -32,6 +32,7 @@ function run(handler, opts = {}) {
     }
   };
   vm.createContext(ctx);
+  if (opts.shot) ctx.window.__shot = true;
   vm.runInContext(block + '\nloadConnected();this.ask=ask;', ctx);
   return { ask: ctx.ask, calls };
 }
@@ -262,6 +263,14 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   out = await t.ask([{ role: 'user', text: 'hello' }]);
   assert.strictEqual(out, '[happy] hi from gemma');
   assert.ok(!t.calls[0].b.tools && !t.calls[0].b.systemInstruction && JSON.stringify(t.calls[0].b.contents).includes('You are Nova'));
+
+
+  // screen picture: no web search, thinking budget small, hint text added
+  t = run((p, b) => p === 'gemini' ? gemOK('[happy] I see the settings page') : [401, {}], { shot: true, brain: 'gemini', connected: ['gemini'], prefs: { 'model:gemini': 'gemini-2.5-flash' } });
+  out = await t.ask([{ role: 'user', text: 'what is on my screen' }], 'data:image/jpeg;base64,QUJD');
+  assert.strictEqual(out, '[happy] I see the settings page');
+  assert.ok(!t.calls[0].b.tools && t.calls[0].b.generationConfig.thinkingConfig.thinkingBudget === 512);
+  assert.ok(JSON.stringify(t.calls[0].b.contents).includes('live screenshot'));
 
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

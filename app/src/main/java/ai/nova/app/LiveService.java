@@ -351,7 +351,7 @@ public class LiveService extends Service {
                 }
             }, main);
             DisplayMetrics dm = getResources().getDisplayMetrics();
-            float k = Math.min(1f, 900f / Math.max(dm.widthPixels, dm.heightPixels));
+            float k = Math.min(1f, 1280f / Math.max(dm.widthPixels, dm.heightPixels));
             int w = Math.max(2, Math.round(dm.widthPixels * k)), h = Math.max(2, Math.round(dm.heightPixels * k));
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
             display = projection.createVirtualDisplay("nova-screen", w, h, dm.densityDpi,
@@ -378,7 +378,7 @@ public class LiveService extends Service {
             full.copyPixelsFromBuffer(buf);
             Bitmap crop = (full.getWidth() == w) ? full : Bitmap.createBitmap(full, 0, 0, w, h);
             ByteArrayOutputStream o = new ByteArrayOutputStream();
-            crop.compress(Bitmap.CompressFormat.JPEG, 65, o);
+            crop.compress(Bitmap.CompressFormat.JPEG, 72, o);
             lastJpeg = o.toByteArray();
             if (crop != full) crop.recycle();
             full.recycle();
