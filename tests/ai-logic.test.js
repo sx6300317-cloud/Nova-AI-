@@ -17,7 +17,7 @@ function run(handler, opts = {}) {
   const calls = [];
   const ctx = {
     atob: s => Buffer.from(s, 'base64').toString('binary'),
-    escape: global.escape, decodeURIComponent, JSON, Error, Promise, console,
+    escape: global.escape, decodeURIComponent, JSON, Error, Promise, console, setTimeout, clearTimeout, Date,
   };
   ctx.window = ctx;   // like a browser: window === global object
   ctx.localStorage = { getItem: k => k === 'brain' ? (opts.brain || null) : ((opts.prefs || {})[k] || null), setItem() {} };
@@ -83,7 +83,7 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.strictEqual(t.calls[0].b.messages[1].role, 'user');
 
   // plain browser (no native bridge) -> clear error, no retry loop
-  const ctx2 = { atob, escape, decodeURIComponent, JSON, Error, Promise }; ctx2.window = ctx2;
+  const ctx2 = { atob, escape, decodeURIComponent, JSON, Error, Promise, setTimeout, clearTimeout, Date }; ctx2.window = ctx2;
   vm.createContext(ctx2); vm.runInContext(block + '\nthis.ask=ask;', ctx2);
   await assert.rejects(ctx2.ask([{ role: 'user', text: 'x' }]), /no-native/);
 
@@ -271,6 +271,14 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.strictEqual(out, '[happy] I see the settings page');
   assert.ok(!t.calls[0].b.tools && t.calls[0].b.generationConfig.thinkingConfig.thinkingBudget === 512);
   assert.ok(JSON.stringify(t.calls[0].b.contents).includes('live screenshot'));
+
+
+  // an AI that just failed goes to the back of the line on the next question
+  t = run((p) => p === 'groq' ? [429, {}] : gemOK('[happy] gem'));
+  await t.ask([{ role: 'user', text: 'one' }]);
+  const before = t.calls.length;
+  await t.ask([{ role: 'user', text: 'two' }]);
+  assert.strictEqual(t.calls[before].provider, 'gemini');
 
   console.log('ALL AI LOGIC TESTS PASSED');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

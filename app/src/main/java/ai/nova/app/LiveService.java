@@ -310,6 +310,8 @@ public class LiveService extends Service {
         }
         if ("end".equals(a)) {
             emit("end");
+            final MainActivity m = MainActivity.current;
+            if (m != null) m.runOnUiThread(new Runnable() { @Override public void run() { m.endLiveAndClose(); } });
             stopSelf();
             return;
         }

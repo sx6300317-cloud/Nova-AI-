@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private static final int RC_APK = 5;
     private static final int RC_PROJ = 6;
 
+    static MainActivity current;
     private WebView web;
     private NovaBridge bridge;
 
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        current = this;
         web = new WebView(this);
         web.setSoundEffectsEnabled(false);       // no "click" when tapping buttons
         web.setHapticFeedbackEnabled(false);
@@ -295,6 +297,15 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    /** Called from the floating bubble's X: stop the voice chat for sure, and close Nova. */
+    void endLiveAndClose() {
+        try { if (bridge != null) bridge.stopStt(true); } catch (Exception ignored) { }
+        try { web.evaluateJavascript("window.__novaLive&&window.__novaLive('end')", null); } catch (Exception ignored) { }
+        web.postDelayed(new Runnable() {
+            @Override public void run() { finishAndRemoveTask(); }
+        }, 350);
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     @Override
@@ -312,6 +323,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (current == this) current = null;
         if (!isChangingConfigurations()) LiveService.stop(this);
         if (bridge != null) bridge.shutdown();
         if (web != null) {
