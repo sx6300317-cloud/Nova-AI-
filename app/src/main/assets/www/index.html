@@ -49,11 +49,17 @@ body{background:linear-gradient(var(--bg) 55%,var(--tint))}
 #tabs{display:flex;justify-content:center;gap:6px}
 #tabs button{background:transparent;height:36px;min-width:72px}
 #tabs .on{background:var(--card);color:var(--ink);box-shadow:0 2px 10px #0002}
-#bar{margin:10px 12px 14px;padding:8px;gap:2px;background:var(--card);border-radius:999px;box-shadow:0 4px 24px #0002}
-#bar #txt{background:transparent;padding:0 6px}
-#bar button{background:transparent}
-#bar #liveBtn{background:#dbeefd;color:#111;width:48px;height:48px;padding:0}
+#bar{display:block;margin:10px 12px 14px;padding:14px 12px 10px;background:var(--card);border-radius:28px;box-shadow:0 4px 24px #0002}
+#bar #txt{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;padding:4px 8px;font-size:17px;line-height:1.35;max-height:140px;min-height:28px;font-family:inherit}
+.brow{display:flex;align-items:center;gap:8px;margin-top:8px}
+.brow .sp{flex:1}
+#bar button{background:var(--bg);width:42px;height:42px;min-width:42px;padding:0;border-radius:50%}
+#bar #modelChip{width:auto;border-radius:999px;padding:0 16px;font-size:14px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bar #liveBtn{background:var(--ink);color:var(--card);width:46px;height:46px;min-width:46px;padding:0}
 #bar #mic{padding:0}
+#modelMenu{position:fixed;left:14px;bottom:120px;background:var(--card);border-radius:18px;box-shadow:0 8px 32px #0004;padding:6px;z-index:30;min-width:200px}
+#modelMenu button{display:block;width:100%;height:auto;min-height:44px;text-align:left;border-radius:12px;padding:10px 14px;background:transparent}
+#modelMenu .on{background:var(--bg);font-weight:700}
 button svg{vertical-align:middle}
 #bar .on{background:var(--c)}
 #drawer .item,#hist button{display:block;width:100%;text-align:left;background:transparent}
@@ -162,10 +168,14 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <div id="menuBg" hidden><div id="att" aria-label="Add to chat"><i class="grab"></i><div class="tiles"><button class="tile" data-accept="image/*"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01"/></svg><span>Photos</span></button><button class="tile" data-accept="image/*" data-cap="environment"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3zM9 13a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg><span>Camera</span></button><button class="tile" data-avatar><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 14q4 4 8 0M9 9h.01M15 9h.01"/></svg><span>Avatar</span></button><button class="tile" data-accept=""><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11l-8 8a5 5 0 0 1-7-7l8-8a3.500 3.500 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7-7"/></svg><span>Files</span></button><button class="tile" data-accept="video/*"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12v12H3zM15 10l6-3v10l-6-3"/></svg><span>Videos</span></button><button class="tile" data-accept=".apk,application/vnd.android.package-archive"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10"/></svg><span>APK</span></button><button class="tile" data-accept="audio/*"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><span>Audio</span></button></div><div id="faces" hidden></div><button class="opt" data-prompt="Help me write: "><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3"/></svg><span>Write and code<small>Draft text or fix code</small></span></button><button class="opt" data-prompt="Explain this simply: "><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/></svg><span>Study helper<small>Simple explanations</small></span></button><button class="opt" data-prompt="Give me ideas about: "><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11"/></svg><span>Brainstorm<small>Fresh ideas on any topic</small></span></button></div></div>
 <nav id="tabs"><button id="tChat" class="on">Chat</button><button id="tTask">Task</button></nav>
 <footer id="bar">
+<textarea id="txt" rows="1" placeholder="Ask Nova" aria-label="Message"></textarea>
+<div class="brow">
 <button class="ic" id="plus" aria-label="Attach">＋</button>
-<input id="txt" placeholder="Ask Nova" aria-label="Message">
+<button id="modelChip" type="button" aria-label="Choose AI">Auto</button>
+<span class="sp"></span>
 <button id="mic" aria-label="Voice typing"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
 <button id="liveBtn" aria-label="Live mode"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 8v8M10 3v18M15 7v10M20 10v3" stroke-width="2.2"/></svg></button>
+</div>
 <input id="file" type="file" multiple hidden>
 </footer>
 
@@ -206,8 +216,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h2 class="sec">Offline AI (works with no internet)</h2>
 <p id="offStat" class="hint">Checking…</p>
 <div id="offBar" hidden><progress id="offProg" max="100" value="0" style="width:100%"></progress><div id="offPct" class="hint"></div></div>
-<input id="offUrl" type="url" placeholder="Model link ending in .task (empty = the small built-in choice)" style="width:100%;margin:6px 0">
-<div class="faceRow"><button id="offDl" type="button">Download (547 MB)</button><button id="offPick" type="button">Choose a file</button><button id="offDel" type="button">Delete</button></div>
+<select id="offModel" aria-label="Offline model"><option value="small">Small and quick: Qwen2.5 0.5B (547 MB)</option><option value="big" selected>Better: Qwen2.5 1.5B (1.6 GB, longer answers and bigger web pages)</option><option value="own">My own link (below)</option></select><input id="offUrl" type="url" placeholder="Model link ending in .task (only for My own link)" style="width:100%;margin:6px 0">
+<div class="faceRow"><button id="offDl" type="button">Download</button><button id="offPick" type="button">Choose a file</button><button id="offDel" type="button">Delete</button></div>
 <p class="hint">A small AI that lives on this phone. It answers short questions without internet. It is much weaker than Groq or Gemini and understands English best. Use Wi-Fi to download.</p>
 <h2 class="sec">Character</h2>
 <div class="faceRow"><span class="face main" id="facePrev" aria-hidden="true"></span><button id="faceChange" type="button">Change image</button><button id="faceReset" type="button">Reset</button></div>
@@ -244,6 +254,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <div class="row"><button class="close">Cancel</button><button id="cfSave" class="go">Connect</button></div>
 </section>
 
+<script src="games.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const WAVE='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 8v8M10 3v18M15 7v10M20 10v3" stroke-width="2.2"/></svg>',SEND='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-width="2.2"/></svg>';
@@ -590,6 +601,8 @@ function command(q){
     setTimeout(()=>{reply('[surprised] ⏰ Time is up!');navigator.vibrate?.(800)},ms);
     return{text:`Timer set for ${m[1]} ${m[2]}(s). Keep this page open.`};
   }
+  const gm=q.trim().split(/\s+/).length<=12&&window.novaGameFor&&novaGameFor(q);
+  if(gm)return{text:'[happy] Here is '+gm.name+'. It is built into Nova, so it works with no internet. Tap Preview to play.\n```html\n'+gm.html+'\n```'};
   let o;
   if((o=q.trim().replace(/[=?]+$/,'').replace(/×|\bx\b|\btimes\b|গুণ/gi,'*').replace(/÷|\bdivided by\b|ভাগ/gi,'/').replace(/\bplus\b|যোগ/gi,'+').replace(/\bminus\b|বিয়োগ/gi,'-').replace(/\bwhat is\b|কত|\bcalculate\b/gi,'').trim())&&/^[\d\s+\-*/().%]+$/.test(o)&&/\d\s*[+\-*/%]\s*\d/.test(o)){
     try{const v=Function('"use strict";return ('+o.replace(/(\d+(?:\.\d+)?)\s*%\s*(?=\d)/g,'$1%')+')')();if(typeof v==='number'&&isFinite(v))return{text:o.replace(/\s+/g,' ')+' = '+(Math.round(v*1e8)/1e8)}}catch(e){}
@@ -875,11 +888,17 @@ function viaConn(id){
 }
 let offlineInfo={ready:false};
 const offlineReady=()=>!!offlineInfo.ready;
-const OFF_URL='https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
+const OFF_URLS={small:'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',big:'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task'};
+const offUrl=()=>{const k=$('offModel').value;return k==='own'?$('offUrl').value.trim():OFF_URLS[k]};
 async function viaOffline(messages){
   const gem=/gemma/i.test(offlineInfo.name||'');
-  const sys="You are Nova, a friendly assistant. Reply briefly in the user's language.";
-  const m=messages.slice(-4).map(x=>({role:x.role==='assistant'?'assistant':'user',c:String(x.content).slice(0,700)}));
+  const long=/ekv4096/i.test(offlineInfo.name||'');
+  const lastQ=String((messages[messages.length-1]||{}).content||'');
+  const build=/(website|web page|webpage|html|landing page|portfolio|game|app|calculator|map|ওয়েবসাইট|ওয়েব|গেম|ম্যাপ|মানচিত্র|পেজ)/i.test(lastQ);
+  const sys=build
+    ?"You are Nova. The user wants something built. Write ONE complete working HTML file (CSS and JavaScript inside, mobile friendly, no internet files, nice colours, rounded corners, big touch buttons) inside a single ```html code block, with one short sentence before it. For a map or diagram draw it with inline SVG. Keep the code compact and finish the file."
+    :"You are Nova, a friendly assistant. Answer correctly and clearly in the user's language. Keep it short unless asked for detail.";
+  const m=messages.slice(-(long?6:4)).map(x=>({role:x.role==='assistant'?'assistant':'user',c:String(x.content).slice(0,long?2500:700)}));
   while(m.length&&m[0].role!=='user')m.shift();
   const p=gem
     ?m.map((x,i)=>'<start_of_turn>'+(x.role==='assistant'?'model':'user')+'\n'+(i===0?sys+'\n\n':'')+x.c+'<end_of_turn>\n').join('')+'<start_of_turn>model\n'
@@ -987,6 +1006,7 @@ function explain(e){
 
 /* ---------- Settings: AI brain, APKs, Connectors (Android app only) ---------- */
 function fillBrain(){
+  try{chipPaint()}catch(e){}
   const sel=$('brain');if(!sel)return;
   sel.length=1;
   ['groq','gemini'].forEach(id=>{if(connected.includes(id)||builtin.includes(id))sel.add(new Option(KEYONLY[id].name,id))});
@@ -1351,9 +1371,22 @@ $('end').onclick=()=>{$('live').hidden=true;clearInterval(livePoll);livePoll=nul
   screenNative=false;$('scr').classList.remove('on');resume()};
 $('liveBtn').onclick=()=>$('txt').value.trim()||files.length?send():openLive();
 $('mic').onclick=()=>listen('dictate');
-function typing(){$('liveBtn').innerHTML=$('txt').value.trim()||files.length?SEND:WAVE}
+function typing(){$('liveBtn').innerHTML=$('txt').value.trim()||files.length?SEND:WAVE;const x=$('txt');x.style.height='auto';x.style.height=Math.min(x.scrollHeight,140)+'px'}
 $('txt').oninput=typing;
-$('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
+$('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+/* Which AI answers: small menu on the chip, like the model picker in Claude */
+function chipPaint(){let n='Auto';try{const b=getBrain();n=b==='auto'?'Auto':(KEYONLY[b]?KEYONLY[b].name:dispName(b));if(!online()&&offlineReady())n='Offline AI'}catch(e){}$('modelChip').textContent=n}
+$('modelChip').onclick=()=>{
+  const old=$('modelMenu');if(old){old.remove();return}
+  const m=document.createElement('div');m.id='modelMenu';
+  const cur=getBrain(),items=[['auto','Auto (fastest available)']];
+  ['groq','gemini'].forEach(id=>{if(connected.includes(id)||builtin.includes(id))items.push([id,KEYONLY[id].name])});
+  connected.filter(id=>CONN[id]).forEach(id=>items.push([id,dispName(id)]));
+  items.forEach(([id,n])=>{const b=document.createElement('button');b.type='button';b.textContent=n;if(id===cur)b.className='on';b.onclick=()=>{try{localStorage.setItem('brain',id)}catch(e){}m.remove();chipPaint();try{fillBrain()}catch(e){}};m.append(b)});
+  const s=document.createElement('button');s.type='button';s.textContent='⚙ More in Settings';s.onclick=()=>{m.remove();$('gear').click()};m.append(s);
+  document.body.append(m);setTimeout(()=>document.addEventListener('pointerdown',function f(e){if(!m.contains(e.target)&&e.target!==$('modelChip')){m.remove()}document.removeEventListener('pointerdown',f)}),0);
+};
+window.addEventListener('online',chipPaint);window.addEventListener('offline',chipPaint);setTimeout(chipPaint,300);
 const size=n=>n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
 function chips(){
   $('chips').innerHTML='';
@@ -1511,10 +1544,10 @@ window.__novaOffline=(type,data)=>{
 };
 if(window.NovaNative&&NovaNative.offlineStatus){
   offlinePaint();
-  $('offDl').onclick=()=>{$('offStat').textContent='Starting the download…';$('offBar').hidden=false;NovaNative.offlineDownload($('offUrl').value.trim()||OFF_URL)};
+  $('offDl').onclick=()=>{$('offStat').textContent='Starting the download…';$('offBar').hidden=false;NovaNative.offlineDownload(offUrl()||OFF_URLS.big)};
   $('offPick').onclick=()=>NovaNative.offlinePick();
   $('offDel').onclick=()=>{if(confirm('Delete the offline AI from this phone?'))NovaNative.offlineDelete()};
-}else{document.querySelectorAll('#offStat,#offUrl,#offDl,#offPick,#offDel,#offBar').forEach(e=>e.hidden=true)}
+}else{document.querySelectorAll('#offStat,#offModel,#offUrl,#offDl,#offPick,#offDel,#offBar').forEach(e=>e.hidden=true)}
 $('websearch').onchange=()=>{try{localStorage.setItem('websearch',$('websearch').checked?'1':'0')}catch(e){}};
 if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}
 applyFace();

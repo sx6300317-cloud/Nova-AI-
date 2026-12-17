@@ -61,6 +61,16 @@ final class OfflineLlm {
         bridge.js("window.__novaOffline&&window.__novaOffline('" + type + "'," + JSONObject.quote(data) + ")");
     }
 
+    private String modelName() {
+        try {
+            if (nameFile().isFile()) {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(nameFile()));
+                try { String l = r.readLine(); return l == null ? "" : l; } finally { r.close(); }
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
     private void saveName(String n) {
         try {
             FileOutputStream os = new FileOutputStream(nameFile());
@@ -199,7 +209,7 @@ final class OfflineLlm {
         if (engine == null) {
             LlmInference.LlmInferenceOptions opts = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(model().getAbsolutePath())
-                    .setMaxTokens(1024)
+                    .setMaxTokens(modelName().contains("ekv4096") ? 3072 : 1024)
                     .build();
             engine = LlmInference.createFromOptions(ctx, opts);
         }
