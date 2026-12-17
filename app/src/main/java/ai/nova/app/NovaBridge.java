@@ -110,6 +110,7 @@ public class NovaBridge {
         if ("geminilist".equals(provider)) { doModels(id, "gemini"); return; }
         if ("transcribe".equals(provider)) { doTranscribe(id, body); return; }
         if ("offline".equals(provider)) { doOffline(id, body); return; }
+        if ("websearch".equals(provider)) { doWebSearch(id, body); return; }
         if ("models".equals(provider)) {
             if (model != null && model.matches("[a-z0-9]{1,20}")) doModels(id, model); else deliver(id, 400, "{}");
             return;
@@ -181,6 +182,57 @@ public class NovaBridge {
     }
 
     /** Turns a recorded sound (16 kHz wav, base64) into text with Groq Whisper. Used so listening can be silent (no recogniser beep). */
+    /** Live web search for any AI: DuckDuckGo results, then Wikipedia as a backup. Returns {"results":[{"t","s","u"}]}. */
+    private void doWebSearch(String id, String body) {
+        JSONArray out = new JSONArray();
+        try {
+            String q = new JSONObject(body).optString("q", "").trim();
+            if (q.isEmpty() || q.length() > 300) { deliver(id, 400, "{}"); return; }
+            try {
+                String html = httpGet("https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(q, "UTF-8"));
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("class=\"result__a\"[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>.*?class=\"result__snippet\"[^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL).matcher(html);
+                while (m.find() && out.length() < 5) {
+                    String u = m.group(1);
+                    int k = u.indexOf("uddg=");
+                    if (k >= 0) { u = u.substring(k + 5); int e = u.indexOf('&'); if (e > 0) u = u.substring(0, e); u = java.net.URLDecoder.decode(u, "UTF-8"); }
+                    if (u.startsWith("//")) u = "https:" + u;
+                    out.put(new JSONObject().put("t", clean(m.group(2))).put("s", clean(m.group(3))).put("u", u));
+                }
+            } catch (Exception ignored) { }
+            if (out.length() == 0) {
+                boolean bn = q.matches(".*[\\u0980-\\u09FF].*");
+                String host = bn ? "bn" : "en";
+                String js = httpGet("https://" + host + ".wikipedia.org/w/api.php?action=query&list=search&utf8=1&format=json&srlimit=4&srsearch=" + java.net.URLEncoder.encode(q, "UTF-8"));
+                JSONArray arr = new JSONObject(js).getJSONObject("query").getJSONArray("search");
+                for (int n = 0; n < arr.length(); n++) {
+                    JSONObject o = arr.getJSONObject(n);
+                    String ti = o.optString("title");
+                    out.put(new JSONObject().put("t", ti).put("s", clean(o.optString("snippet"))).put("u", "https://" + host + ".wikipedia.org/wiki/" + java.net.URLEncoder.encode(ti.replace(' ', '_'), "UTF-8")));
+                }
+            }
+        } catch (Exception ignored) { }
+        try { deliver(id, 200, new JSONObject().put("results", out).toString()); } catch (Exception e) { deliver(id, 500, "{}"); }
+    }
+
+    private static String clean(String s) {
+        return s.replaceAll("<[^>]*>", "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String httpGet(String u) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        try {
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) NovaAI/1.0");
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(chunk)) > 0 && total < 600000) { buf.write(chunk, 0, n); total += n; }
+            return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+        } finally { c.disconnect(); }
+    }
+
     private void doTranscribe(String id, String body) {
         try {
             JSONObject j = new JSONObject(body);
@@ -940,11 +992,85 @@ public class NovaBridge {
                 case "search":
                     i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=" + java.net.URLEncoder.encode(arg, "UTF-8")));
                     break;
+                case "youtube":
+                    i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(arg, "UTF-8")));
+                    break;
+                case "map":
+                    i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + java.net.URLEncoder.encode(arg, "UTF-8")));
+                    break;
+                case "torch": {
+                    String s = arg.toLowerCase(Locale.ROOT);
+                    boolean on = !(s.contains("off") || s.contains("বন্ধ"));
+                    android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) act.getSystemService(Context.CAMERA_SERVICE);
+                    String cam = null;
+                    for (String id : cm.getCameraIdList()) {
+                        android.hardware.camera2.CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                        Boolean fl = cc.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                        Integer face = cc.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                        if (fl != null && fl && face != null && face == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK) { cam = id; break; }
+                    }
+                    if (cam == null) return "ERR:notfound";
+                    cm.setTorchMode(cam, on);
+                    return "OK:" + (on ? "on" : "off");
+                }
+                case "volume": {
+                    AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
+                    int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    String s = arg.toLowerCase(Locale.ROOT).trim();
+                    int step = Math.max(1, Math.round(max * 0.15f)), v = cur;
+                    if (s.matches("\\d{1,3}")) v = Math.round(max * Math.min(100, Integer.parseInt(s)) / 100f);
+                    else if (s.contains("max") || s.contains("full")) v = max;
+                    else if (s.contains("unmute")) v = Math.max(cur, Math.round(max * 0.4f));
+                    else if (s.contains("mute")) v = 0;
+                    else if (s.contains("down") || s.contains("low")) v = Math.max(0, cur - step);
+                    else v = Math.min(max, cur + step);
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, v, AudioManager.FLAG_SHOW_UI);
+                    return "OK:" + Math.round(100f * v / max) + "%";
+                }
+                case "media": {
+                    String s = arg.toLowerCase(Locale.ROOT);
+                    int key = s.contains("next") ? android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+                            : s.contains("prev") ? android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                            : s.contains("pause") || s.contains("stop") ? android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+                            : android.view.KeyEvent.KEYCODE_MEDIA_PLAY;
+                    AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
+                    am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key));
+                    am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key));
+                    return "OK:" + s;
+                }
+                case "battery": {
+                    Intent b = act.registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                    int lv = b == null ? -1 : b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1), sc = b == null ? 100 : b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                    return "OK:" + (lv < 0 ? "?" : Math.round(100f * lv / sc) + "%");
+                }
+                case "message": {
+                    String[] p = arg.split("\\|", -1);
+                    String who = p[0].trim(), text = p.length > 1 ? p[1].trim() : "", app = p.length > 2 ? p[2].trim().toLowerCase(Locale.ROOT) : "";
+                    String num = numberFor(who);
+                    if ("ERR:perm".equals(num)) return num;
+                    boolean found = num != null;
+                    if (app.contains("whats")) {
+                        String d = found ? whatsDigits(num) : "";
+                        i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + d + (text.isEmpty() ? "" : "?text=" + java.net.URLEncoder.encode(text, "UTF-8"))));
+                    } else {
+                        i = new Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + (found ? num : "")));
+                        i.putExtra("sms_body", text);
+                    }
+                    done = (found ? "" : "?") + who;
+                    break;
+                }
                 case "call": {
                     String num = arg.replaceAll("[^0-9+]", "");
+                    if (!arg.matches("[0-9+\\s-]+")) {
+                        String n2 = numberFor(arg);
+                        if ("ERR:perm".equals(n2)) return n2;
+                        if (n2 == null) return "ERR:nocontact";
+                        num = n2.replaceAll("[^0-9+]", "");
+                        done = arg;
+                    }
                     if (num.length() < 3) return "ERR";
                     i = new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + num));   // opens the dialer; the person presses call
-                    done = num;
+                    if (done.equals(arg) && arg.matches("[0-9+\\s-]+")) done = num;
                     break;
                 }
                 case "alarm": {
@@ -983,6 +1109,33 @@ public class NovaBridge {
         } catch (Exception e) {
             return "ERR";
         }
+    }
+
+    /** Finds a phone number for a contact name. Null when none; "ERR:perm" when contacts permission is missing (it is requested). */
+    private String numberFor(String who) {
+        try {
+            if (who == null || who.trim().isEmpty()) return null;
+            who = who.trim();
+            if (who.matches("[0-9+\\s-]{3,}")) return who.replaceAll("[^0-9+]", "");
+            if (act.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                act.runOnUiThread(new Runnable() { @Override public void run() { act.requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 8); } });
+                return "ERR:perm";
+            }
+            android.database.Cursor c = act.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", new String[]{"%" + who + "%"},
+                    android.provider.ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED + " DESC");
+            try { if (c != null && c.moveToFirst()) return c.getString(0); } finally { if (c != null) c.close(); }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private static String whatsDigits(String num) {
+        String d = num.replaceAll("[^0-9]", "");
+        if (num.trim().startsWith("+")) return d;
+        if (d.startsWith("00")) return d.substring(2);
+        if (d.startsWith("0") && d.length() == 11) return "880" + d.substring(1);   // Bangladesh mobile
+        return d;
     }
 
     private static String siteFor(String name) {

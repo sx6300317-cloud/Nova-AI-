@@ -258,7 +258,8 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
     { brain: 'gemini', connected: ['gemini'] });
   out = await t.ask([{ role: 'user', text: 'weather today' }]);
   assert.ok(out.startsWith('[happy] It is sunny') && out.includes('Sources: x.test https://x.test/a'));
-  assert.ok(t.calls[0].b.tools && t.calls[0].b.tools[0].google_search);
+  const g0 = t.calls.find(c => c.provider === 'gemini'); assert.ok(g0.b.tools && g0.b.tools[0].google_search);
+  assert.ok(t.calls.some(c => c.provider === 'websearch'));
   t = run((p, b) => p === 'gemini' ? gemOK('[happy] hi from gemma') : [401, {}], { brain: 'gemini', connected: ['gemini'], prefs: { 'model:gemini': 'gemma-3-27b-it' } });
   out = await t.ask([{ role: 'user', text: 'hello' }]);
   assert.strictEqual(out, '[happy] hi from gemma');
