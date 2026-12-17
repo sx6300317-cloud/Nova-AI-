@@ -428,7 +428,23 @@ public class NovaBridge {
     @JavascriptInterface
     public void sttStart(final String lang) {
         act.runOnUiThread(new Runnable() {
-            @Override public void run() { startStt(lang); }
+            @Override public void run() { startStt(lang, false, false); }
+        });
+    }
+
+    /** Dictation: partial words while you talk, and optionally the phone's offline recogniser. */
+    @JavascriptInterface
+    public void sttStartEx(final String lang, final boolean partial, final boolean offline) {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { startStt(lang, partial, offline); }
+        });
+    }
+
+    /** Stop listening now but still deliver what was heard. */
+    @JavascriptInterface
+    public void sttFinish() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { try { if (recognizer != null) recognizer.stopListening(); } catch (Exception ignored) { } }
         });
     }
 
@@ -439,7 +455,7 @@ public class NovaBridge {
         });
     }
 
-    private void startStt(String lang) {
+    private void startStt(String lang, final boolean partial, boolean offline) {
         stopStt(false);
         if (!SpeechRecognizer.isRecognitionAvailable(act)) {
             stt("error", "service-not-allowed");
@@ -459,10 +475,21 @@ public class NovaBridge {
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { }
             @Override public void onBeginningOfSpeech() { if (gen == sttGen) stt("speechstart", ""); }
-            @Override public void onRmsChanged(float rmsdB) { }
+            private long lastRms = 0;
+            @Override public void onRmsChanged(float rmsdB) {
+                if (!partial || gen != sttGen) return;
+                long n = System.currentTimeMillis();
+                if (n - lastRms < 80) return;
+                lastRms = n;
+                stt("rms", String.valueOf(rmsdB));
+            }
             @Override public void onBufferReceived(byte[] buffer) { }
             @Override public void onEndOfSpeech() { if (gen == sttGen) stt("speechend", ""); }
-            @Override public void onPartialResults(Bundle partialResults) { }
+            @Override public void onPartialResults(Bundle partialResults) {
+                if (!partial || gen != sttGen || partialResults == null) return;
+                ArrayList<String> pl = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (pl != null && !pl.isEmpty() && pl.get(0) != null && !pl.get(0).isEmpty()) stt("partial", pl.get(0));
+            }
             @Override public void onEvent(int eventType, Bundle params) { }
 
             @Override public void onResults(Bundle results) {
@@ -485,7 +512,11 @@ public class NovaBridge {
                         code = "not-allowed"; break;
                     case SpeechRecognizer.ERROR_NETWORK:
                     case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+                    case SpeechRecognizer.ERROR_SERVER:
                         code = "network"; break;
+                    case 12:
+                    case 13:
+                        code = "language-not-supported"; break;
                     default:
                         code = "aborted";
                 }
@@ -497,10 +528,11 @@ public class NovaBridge {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, (lang == null || lang.isEmpty()) ? "en-US" : lang);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partial);
+        if (offline) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         // Wait a little longer before deciding you finished talking, so short pauses do not cut you off.
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, partial ? 3000L : 1800L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         recognizer.startListening(i);
     }

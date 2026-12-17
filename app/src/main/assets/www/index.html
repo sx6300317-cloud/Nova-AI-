@@ -49,14 +49,22 @@ body{background:linear-gradient(var(--bg) 55%,var(--tint))}
 #tabs{display:flex;justify-content:center;gap:6px}
 #tabs button{background:transparent;height:36px;min-width:72px}
 #tabs .on{background:var(--card);color:var(--ink);box-shadow:0 2px 10px #0002}
-#bar{display:block;margin:10px 12px 14px;padding:14px 12px 10px;background:var(--card);border-radius:28px;box-shadow:0 4px 24px #0002}
-#bar #txt{display:block;width:100%;border:0;outline:0;resize:none;background:transparent;padding:4px 8px;font-size:17px;line-height:1.35;max-height:140px;min-height:28px;font-family:inherit}
-.brow{display:flex;align-items:center;gap:8px;margin-top:8px}
-.brow .sp{flex:1}
+#bar{display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;column-gap:8px;margin:10px 12px 14px;padding:6px 8px;background:var(--card);border-radius:999px;box-shadow:0 4px 24px #0002;transition:border-radius .2s}
+.brow{display:contents}
+#bar #txt{grid-area:1/2/2/4;display:block;width:100%;border:0;outline:0;resize:none;background:transparent;padding:6px 6px;font-size:17px;line-height:1.35;max-height:140px;height:34px;min-height:34px;font-family:inherit;overflow-y:auto}
+#bar #plus{grid-area:1/1}
+#bar .sp,#bar #modelChip{display:none}
+#bar #mic{grid-area:1/4;padding:0}
+#bar #liveBtn{grid-area:1/5;background:var(--ink);color:var(--card);width:46px;height:46px;min-width:46px;padding:0}
 #bar button{background:var(--bg);width:42px;height:42px;min-width:42px;padding:0;border-radius:50%}
-#bar #modelChip{width:auto;border-radius:999px;padding:0 16px;font-size:14px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#bar #liveBtn{background:var(--ink);color:var(--card);width:46px;height:46px;min-width:46px;padding:0}
-#bar #mic{padding:0}
+#bar.open{border-radius:28px;padding:14px 12px 10px;row-gap:8px}
+#bar.open #txt{grid-area:1/1/2/-1;padding:4px 8px}
+#bar.open #plus{grid-area:2/1}
+#bar.open #modelChip{display:block;grid-area:2/2;width:auto;border-radius:999px;padding:0 16px;font-size:14px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bar.open .sp{display:block;grid-area:2/3}
+#bar.open #mic{grid-area:2/4}
+#bar.open #liveBtn{grid-area:2/5}
+#bar.rec .brow>*{display:none!important}
 #modelMenu{position:fixed;left:14px;bottom:120px;background:var(--card);border-radius:18px;box-shadow:0 8px 32px #0004;padding:6px;z-index:30;min-width:200px}
 #modelMenu button{display:block;width:100%;height:auto;min-height:44px;text-align:left;border-radius:12px;padding:10px 14px;background:transparent}
 #modelMenu .on{background:var(--bg);font-weight:700}
@@ -150,9 +158,12 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 .tplayer .tpx{background:none;color:var(--ink);font-size:18px}
 .tplayer .tpt{font-size:13px;min-width:44px;font-variant-numeric:tabular-nums}
 .tplayer canvas{flex:1;height:36px;min-width:60px;touch-action:none;cursor:pointer}
-#recBar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:999px;background:var(--card);margin-bottom:6px}
-#recBar button{border:0;border-radius:50%;width:38px;height:38px;flex:none;background:var(--bg);color:var(--ink);font-size:15px}
-#recBar canvas{flex:1;height:32px;min-width:60px}
+#recBar{grid-area:2/1/3/-1;display:flex;align-items:center;gap:8px}
+#recBar button{border:0;border-radius:50%;width:42px;height:42px;flex:none;background:var(--bg);color:var(--ink);font-size:15px}
+#recBar .rg{background:var(--ink);color:var(--card);width:46px;height:46px}
+#recBar canvas{flex:1;height:34px;min-width:60px}
+#recBar .rw{flex:1;font-size:15px;opacity:.65}
+#recBar.wait button.rs,#recBar.wait button.rg{opacity:.35;pointer-events:none}
 </style>
 </head>
 <body>
@@ -255,6 +266,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 </section>
 
 <script src="games.js"></script>
+<script src="worlddata.js"></script>
+<script src="offmap.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const WAVE='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 8v8M10 3v18M15 7v10M20 10v3" stroke-width="2.2"/></svg>',SEND='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-width="2.2"/></svg>';
@@ -262,13 +275,16 @@ const WAVE='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="
 let curSR=null;
 class NativeSR{
   constructor(){this.lang='en-US';this.continuous=false}
-  start(){curSR=this;NovaNative.sttStart(this.lang)}
+  start(){curSR=this;if(NovaNative.sttStartEx)NovaNative.sttStartEx(this.lang,!!this.interim,navigator.onLine===false);else NovaNative.sttStart(this.lang)}
   abort(){if(curSR===this)curSR=null;NovaNative.sttStop()}
+  finishNow(){this.userStop=true;if(NovaNative.sttFinish)NovaNative.sttFinish();else this.abort()}
 }
 window.__novaSTT=(type,data)=>{
   const r=curSR;if(!r)return;
   if(type==='speechstart')r.onspeechstart&&r.onspeechstart();
   else if(type==='speechend')r.onspeechend&&r.onspeechend();
+  else if(type==='partial')r.oninterim&&r.oninterim(data);
+  else if(type==='rms'){window.__lvl&&window.__lvl(Math.max(0,(parseFloat(data)+2)/12)/9)}
   else if(type==='result')r.onresult&&r.onresult({results:[[{transcript:data}]]});
   else if(type==='error')r.onerror&&r.onerror({error:data});
   else if(type==='end'){curSR=null;r.onend&&r.onend()}
@@ -326,13 +342,8 @@ class RecSR{
       m=await micOpen();ctx=m.ctx;
       if(me.dead){cleanup();return}
       const chunks=[];let heard=0,quiet=0,spoke=false,noise=9,frames=0,total=0;const t0=Date.now();
-      let finished=false;
-      const finish=async()=>{
-        if(finished)return;finished=true;cleanup();
-        if(me.dead)return;
-        if(!spoke){me.onend&&me.onend();return}
-        me.onspeechend&&me.onspeechend();
-        let text='',ok=false;const wav=wavOf(chunks,ctx.sampleRate);
+      const tx=async wav=>{
+        let text='',ok=false;
         if(hasGroq()){
           try{
             const r=await native('transcribe','',{wav,lang:(me.lang||'').slice(0,2).toLowerCase()});
@@ -350,6 +361,21 @@ class RecSR{
             text=((parts&&parts.parts)||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();ok=true;
           }catch(e){}
         }
+        return{text,ok};
+      };
+      let finished=false,lastI=0,busyI=false;
+      const interim=async()=>{
+        if(busyI||finished||me.dead)return;busyI=true;lastI=Date.now();
+        try{const r=await tx(wavOf(chunks,ctx.sampleRate));if(!finished&&!me.dead&&r.text&&!/^[\s.…]*$/.test(r.text))me.oninterim&&me.oninterim(r.text)}catch(e){}
+        busyI=false;
+      };
+      const finish=async()=>{
+        if(finished)return;finished=true;cleanup();
+        if(me.dead)return;
+        if(!spoke){me.onend&&me.onend();return}
+        me.onspeechend&&me.onspeechend();
+        me.onwait&&me.onwait();
+        const wav=wavOf(chunks,ctx.sampleRate);let{text,ok}=await tx(wav);
         if(!ok){
           recBadUntil=Date.now()+60000;
           $('cap').textContent='Silent listening did not work (check your Gemini or Groq key). Using the phone\'s own listening for now.';
@@ -370,6 +396,7 @@ class RecSR{
         if(rms>thr){heard+=dur;quiet=0;if(!spoke&&heard>=80){spoke=true;me.onspeechstart&&me.onspeechstart()}}
         else{quiet+=dur;if(!spoke)heard=0}
         if(me.force)finish();
+        else if(me.dictate){if(total>110000)finish();else if(spoke&&!busyI&&Date.now()-lastI>2400+total/12)interim()}
         else if(spoke&&quiet>=1500)finish();
         else if(!spoke&&Date.now()-t0>12000)finish();
         else if(total>40000)finish();
@@ -521,13 +548,16 @@ async function openTopPlayer(text,btn){
   a.onended=()=>{pp.textContent='▶'};
   draw();a.play().catch(()=>{});
 }
+let dictBase='';
+function recWait(){const b=$('recBar');if(!b)return;b.classList.add('wait');b.querySelector('canvas').hidden=true;b.querySelector('.rw').hidden=false}
 function recBarShow(on,rec){
   let b=$('recBar');
-  if(!on){if(b)b.remove();window.__lvl=null;return}
+  if(!on){if(b)b.remove();window.__lvl=null;$('bar').classList.remove('rec');setTimeout(barClose,50);return}
   if(b)return;
+  $('bar').classList.add('rec','open');
   b=document.createElement('div');b.id='recBar';
-  b.innerHTML='<button class="rx" aria-label="Cancel">✕</button><canvas></canvas><button class="rs" aria-label="Stop">■</button>';
-  $('bar').prepend(b);
+  b.innerHTML='<button class="rx" aria-label="Cancel">✕</button><canvas></canvas><span class="rw" hidden>Transcribing…</span><button class="rs" aria-label="Stop">■</button><button class="rg" aria-label="Send">'+SEND+'</button>';
+  $('txt').after(b);
   const cv=b.querySelector('canvas'),lv=[];
   window.__lvl=r=>{
     lv.push(Math.min(1,r*9));if(lv.length>70)lv.shift();
@@ -535,8 +565,10 @@ function recBarShow(on,rec){
     const g=cv.getContext('2d');g.clearRect(0,0,w,h);g.fillStyle=getComputedStyle(document.body).getPropertyValue('--ink')||'#000';
     const bw=w/70;lv.forEach((v,i)=>{const bh=Math.max(3*dp,v*h);g.fillRect((70-lv.length+i)*bw+bw*.25,(h-bh)/2,bw*.5,bh)});
   };
-  b.querySelector('.rx').onclick=()=>{stopRec()};
-  b.querySelector('.rs').onclick=()=>{const r=curRec();r&&(r.finishNow?r.finishNow():r.abort())};
+  b.querySelector('.rx').onclick=()=>{stopRec();$('txt').value=dictBase;typing()};
+  const fin=send=>{const r=curRec();if(!r)return;r.sendAfter=send;r.userStop=true;recWait();r.finishNow?r.finishNow():r.abort()};
+  b.querySelector('.rs').onclick=()=>fin(false);
+  b.querySelector('.rg').onclick=()=>fin(true);
 }
 const curRec=()=>rec;
 function sentencesOf(t){
@@ -601,6 +633,8 @@ function command(q){
     setTimeout(()=>{reply('[surprised] ⏰ Time is up!');navigator.vibrate?.(800)},ms);
     return{text:`Timer set for ${m[1]} ${m[2]}(s). Keep this page open.`};
   }
+  const mp=q.trim().split(/\s+/).length<=14&&window.novaMapFor&&novaMapFor(q);
+  if(mp)return mp;
   const gm=q.trim().split(/\s+/).length<=12&&window.novaGameFor&&novaGameFor(q);
   if(gm)return{text:'[happy] Here is '+gm.name+'. It is built into Nova, so it works with no internet. Tap Preview to play.\n```html\n'+gm.html+'\n```'};
   let o;
@@ -1313,16 +1347,34 @@ function listen(m){
   if(!SR){if(m!=='wake')alertMsg('Voice recognition is not supported here. Open in Chrome.');return}
   const C=pickSR(m);rec=new C();rec.lang=$('lang').value;rec.continuous=m==='wake';
   let failed=false;
+  let base='';
+  if(m==='dictate'){
+    base=$('txt').value.trim();if(!listen._n)dictBase=base;
+    rec.dictate=true;rec.interim=true;
+    const put=t=>{$('txt').value=(base?base+' ':'')+t;typing()};
+    rec.oninterim=t=>{if(mode==='dictate')put(t)};
+    rec.onwait=()=>recWait();
+    rec.put=put;
+  }
   rec.onresult=e=>{
     const t=e.results[e.results.length-1][0].transcript;
-    if(mode==='dictate'){$('txt').value=t;typing()}
+    if(mode==='dictate'){rec.put&&rec.put(t);listen._n=0}
     else if(mode==='live'){$('orb').style.scale=1;send(t)}
     else if(/(হেই|হে|hey)\s*(nova|নোভা)/i.test(t))openLive();
   };
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
   rec.onspeechend=()=>$('orb').style.scale=1;
-  rec.onerror=e=>{if(e.error==='not-allowed'){failed=true;alertMsg('Microphone access was blocked. Try opening the file in your browser.')}};
-  rec.onend=()=>{$('mic').classList.remove('on');try{recBarShow(false)}catch(e){}rec=null;if(!failed&&mode!=='dictate')setTimeout(resume,400)};
+  rec.onerror=e=>{if(e.error==='not-allowed'){failed=true;alertMsg('Microphone access was blocked. Try opening the file in your browser.')}
+    else if(mode==='dictate'&&!online()&&['network','service-not-allowed','language-not-supported'].includes(e.error)){failed=true;alertMsg('Offline voice typing needs your phone\'s offline speech pack: Google app > Settings > Voice > Offline speech recognition > download your language.')}};
+  rec.onend=()=>{
+    const me=rec;$('mic').classList.remove('on');try{recBarShow(false)}catch(e){}rec=null;
+    if(mode==='dictate'&&me){
+      if(me.sendAfter&&$('txt').value.trim()){send();return}
+      /* the phone's recogniser stops by itself after a pause: start it again until you press Stop */
+      if(me instanceof NativeSR&&!me.userStop&&!failed&&((listen._n=(listen._n||0)+1)<8)){listen('dictate');return}
+      return;
+    }
+    if(!failed&&mode!=='dictate')setTimeout(resume,400)};
   rec.start();
   if(m==='dictate'){$('mic').classList.add('on');recBarShow(true,rec)}
   if(m==='live')$('status').textContent='Listening…';
@@ -1370,8 +1422,14 @@ $('end').onclick=()=>{$('live').hidden=true;clearInterval(livePoll);livePoll=nul
   try{if(screenNative)NovaNative.screenStop();window.NovaNative&&NovaNative.liveStop&&NovaNative.liveStop()}catch(e){}
   screenNative=false;$('scr').classList.remove('on');resume()};
 $('liveBtn').onclick=()=>$('txt').value.trim()||files.length?send():openLive();
-$('mic').onclick=()=>listen('dictate');
-function typing(){$('liveBtn').innerHTML=$('txt').value.trim()||files.length?SEND:WAVE;const x=$('txt');x.style.height='auto';x.style.height=Math.min(x.scrollHeight,140)+'px'}
+$('mic').onclick=()=>{listen._n=0;listen('dictate')};
+function typing(){$('liveBtn').innerHTML=$('txt').value.trim()||files.length?SEND:WAVE;const x=$('txt');x.style.height='auto';x.style.height=Math.min(x.scrollHeight,140)+'px';if(x.value)$('bar').classList.add('open')}
+/* The bar is small until you tap it, then it opens up (like the Claude app) */
+const barClose=()=>{const b=$('bar');if(!$('txt').value&&!files.length&&!rec&&!b.contains(document.activeElement))b.classList.remove('open')};
+$('txt').addEventListener('focus',()=>$('bar').classList.add('open'));
+$('txt').addEventListener('blur',()=>setTimeout(barClose,250));
+$('bar').addEventListener('pointerdown',e=>{if(e.target.closest('button'))e.preventDefault()});   /* tapping a button must not close the keyboard */
+$('bar').addEventListener('click',e=>{if(e.target===$('bar'))$('txt').focus()});
 $('txt').oninput=typing;
 $('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
 /* Which AI answers: small menu on the chip, like the model picker in Claude */
