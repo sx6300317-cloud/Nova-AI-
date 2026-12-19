@@ -31,7 +31,7 @@ class LiteVision(private val ctx: Context) {
         val conv = engine!!.createConversation(ConversationConfig(systemInstruction = Contents.of(system)))
         try {
             val parts = if (imagePath != null) Contents.of(Content.ImageFile(imagePath), Content.Text(prompt)) else Contents.of(Content.Text(prompt))
-            return "" + conv.sendMessage(parts).text
+            return textOf(conv.sendMessage(parts))
         } finally {
             try { conv.close() } catch (ignored: Throwable) { }
         }
@@ -42,5 +42,19 @@ class LiteVision(private val ctx: Context) {
         try { engine?.close() } catch (ignored: Throwable) { }
         engine = null
         loaded = null
+    }
+
+    /** Reads the reply text whatever the library version calls it. */
+    private fun textOf(m: Any): String {
+        fun call(o: Any, name: String): Any? = try { o.javaClass.getMethod(name).invoke(o) } catch (e: Throwable) { null }
+        call(m, "getText")?.let { return it.toString() }
+        val c = call(m, "getContents")
+        val inner = c?.let { call(it, "getContents") ?: it }
+        if (inner is Iterable<*>) {
+            val sb = StringBuilder()
+            for (x in inner) { if (x != null) sb.append(call(x, "getText")?.toString() ?: "") }
+            if (sb.isNotEmpty()) return sb.toString()
+        }
+        return m.toString()
     }
 }
