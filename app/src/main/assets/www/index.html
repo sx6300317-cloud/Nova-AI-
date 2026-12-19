@@ -236,7 +236,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h2 class="sec">Offline AI (works with no internet)</h2>
 <p id="offStat" class="hint">Checking…</p>
 <div id="offBar" hidden><progress id="offProg" max="100" value="0" style="width:100%"></progress><div id="offPct" class="hint"></div></div>
-<select id="offModel" aria-label="Offline model"><option value="small">Small and quick: Qwen2.5 0.5B (547 MB)</option><option value="big" selected>Better: Qwen2.5 1.5B (1.6 GB, longer answers and bigger web pages)</option><option value="own">My own link (below)</option></select><input id="offUrl" type="url" placeholder="Model link ending in .task (only for My own link)" style="width:100%;margin:6px 0">
+<select id="offModel" aria-label="Offline model"><option value="small">Small and quick: Qwen2.5 0.5B (547 MB)</option><option value="big" selected>Better: Qwen2.5 1.5B (1.6 GB, longer answers and bigger web pages)</option><option value="vision">Sees photos: Gemma 4 E2B (2.6 GB, slow but looks at pictures offline)</option><option value="own">My own link (below)</option></select><input id="offUrl" type="url" placeholder="Model link ending in .task (only for My own link)" style="width:100%;margin:6px 0">
 <div class="faceRow"><button id="offDl" type="button">Download</button><button id="offPick" type="button">Choose a file</button><button id="offDel" type="button">Delete</button></div>
 <p class="hint">A small AI that lives on this phone. It answers short questions without internet. It is much weaker than Groq or Gemini and understands English best. Use Wi-Fi to download.</p>
 <h2 class="sec">Character</h2>
@@ -931,9 +931,18 @@ function viaConn(id){
 }
 let offlineInfo={ready:false};
 const offlineReady=()=>!!offlineInfo.ready;
-const OFF_URLS={small:'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',big:'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task'};
+const OFF_URLS={small:'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',big:'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task',vision:'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm'};
 const offUrl=()=>{const k=$('offModel').value;return k==='own'?$('offUrl').value.trim():OFF_URLS[k]};
-async function viaOffline(messages){
+const offlineVision=()=>!!offlineInfo.ready&&/\.litertlm$/i.test(offlineInfo.name||'');
+async function viaOffline(messages,img){
+  if(offlineVision()){
+    const hist=messages.slice(-6).map(x=>(x.role==='assistant'?'Nova: ':'User: ')+String(x.content).slice(0,1500)).join('\n');
+    const last=String((messages[messages.length-1]||{}).content||'');
+    const r=await native('offline','',{prompt:messages.length>1?hist+'\nNova:':last,system:"You are Nova, a friendly assistant. Answer correctly and clearly in the user's language. When a picture is attached, look at it carefully and describe or answer about what you really see.",image:img||''});
+    if(r.status!==200)throw fail('offline',r);
+    let o='';try{o=String(JSON.parse(r.text).text||'')}catch(e){}
+    return o.replace(/<end_of_turn>|<eos>/g,'').replace(/^Nova:\s*/,'').trim();
+  }
   const gem=/gemma/i.test(offlineInfo.name||'');
   const long=/ekv4096/i.test(offlineInfo.name||'');
   const lastQ=String((messages[messages.length-1]||{}).content||'');
@@ -1301,6 +1310,35 @@ const webQuery=q=>{
   return null;
 };
 const hasAI=()=>(typeof connected!=='undefined'&&connected.length>0)||(typeof builtin!=='undefined'&&builtin.length>0)||(typeof offlineReady==='function'&&offlineReady());
+const PLATS=[['youtube',/youtube|ইউটিউব|টিউব/gi,'YouTube'],['tiktok',/tik\s?tok|টিকটক/gi,'TikTok'],['facebook',/facebook|ফেসবুক|\bfb\b/gi,'Facebook'],['instagram',/instagram|ইনস্টাগ্রাম|\binsta\b/gi,'Instagram'],['twitter',/twitter|টুইটার/gi,'Twitter'],['web',/\bgoogle\b|গুগল/gi,'Google']];
+const FILL=new Set('latest newest new recent video videos of on in from search for find show me the a an please link links and with by about reel reels post posts to get give e er ke koro kor dao dau ta khuje khojo dekhao dekho porjonto পাঠাও সর্বশেষ নতুন লেটেস্ট ভিডিও ভিডিওর সার্চ করো কর খুঁজে খুঁজো খোঁজো দাও দেখাও দেখো লিংক লিঙ্ক এর র এ তে ও থেকে রিল পোস্ট আমাকে আমার একটা একটি কি কী'.split(' '));
+function platformQuery(q){
+  const s=q.trim();
+  if(!/video|ভিডিও|search|সার্চ|খুঁজ|খোঁজ|latest|সর্বশেষ|নতুন|find|show|দেখাও|link|লিংক|reel|রিল|post|পোস্ট/i.test(s))return null;
+  let hit=null;
+  for(const [k,re,name] of PLATS){re.lastIndex=0;if(re.test(s)){hit=[k,re,name];break}}
+  if(!hit)return null;
+  hit[1].lastIndex=0;
+  const topic=s.replace(hit[1],' ').replace(/[?!।.,"]/g,' ').split(/\s+/).filter(w=>w&&(w.length>1||/[a-z0-9]/i.test(w))&&!FILL.has(w.toLowerCase())).join(' ').trim();
+  if(topic.length<2)return null;
+  return{kind:hit[0],name:hit[2],q:topic,latest:/latest|newest|recent|new\b|সর্বশেষ|নতুন|লেটেস্ট/i.test(s)};
+}
+async function platformAnswer(pq,chat){
+  const th=thinkBubble();$('status').textContent='Searching '+pq.name+'…';
+  let r=null;try{r=await Promise.race([native('websearch','',{q:pq.q,kind:pq.kind,latest:pq.latest}),new Promise(ok=>setTimeout(()=>ok(null),20000))])}catch(e){}
+  th.remove();
+  let d={};try{d=r&&r.status===200?JSON.parse(r.text):{}}catch(e){}
+  const list=(d.results||[]).slice(0,6);
+  if(!list.length){reply('[sad] I could not find '+pq.name+' results for "'+pq.q+'" right now. Check the internet and try again.',null,chat);return}
+  reply('[happy] Here '+(list.length>1?'are the ':'is the ')+(pq.latest?'latest ':'')+pq.name+' results for "'+pq.q+'". Tap one and it opens that exact link.',null,chat);
+  const last=$('chat').lastElementChild,box=document.createElement('div');box.className='rl';
+  list.forEach(x=>{const a=document.createElement('a');a.href=x.u;a.rel='noopener';let host='';try{host=new URL(x.u).hostname.replace(/^www\./,'')}catch(e){}
+    a.innerHTML=(x.img?'<img alt="" style="width:100%;border-radius:10px;margin-bottom:6px">':'')+'<b></b><span></span><i></i>';
+    if(x.img)a.querySelector('img').src=x.img;
+    a.querySelector('b').textContent=x.t;a.querySelector('span').textContent=x.s||'';a.querySelector('i').textContent=host+' · '+x.u.replace(/^https?:\/\/(www\.)?/,'').slice(0,60);
+    a.onclick=e=>{e.preventDefault();try{NovaNative.launch('web',x.u)}catch(_){window.open(x.u,'_blank')}};box.append(a)});
+  const bar=last.querySelector('.acts');bar?bar.before(box):last.append(box);
+}
 async function webAnswer(q,chat){
   const th=thinkBubble();$('status').textContent='Searching the web…';
   let r=null;try{r=await Promise.race([native('websearch','',{q}),new Promise(ok=>setTimeout(()=>ok(null),12000))])}catch(e){}
@@ -1357,11 +1395,13 @@ async function send(q){
   attach(add('user',q,ph),others);
   problems.forEach(t=>add('assistant',t));
   if(problems.length&&!q&&!ph&&!media.length){done();return}
+  const pq=platformQuery(q);
+  if(pq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>platformAnswer(pq,chat)).then(done,done);return}
   const wq=webQuery(q);
   if(wq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>webAnswer(wq,chat)).then(done,done);return}
   const c=command(q);
   if(c){done();return reply(c.text,c.link)}
-  if((ph||media.length)&&!online()){
+  if((ph||media.length)&&!online()&&!(ph&&!media.length&&offlineVision())){
     waitingMedia.push({snap:chat.slice(),img:ph,chat});
     done();return reply('[happy] Got it, I saved your '+(media.length?'video/recording':'picture')+'. There is no internet right now, so I cannot look at it yet. I will look at it by myself as soon as you are online again.',null,chat);
   }

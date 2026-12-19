@@ -36,7 +36,9 @@ final class OfflineLlm {
         return d;
     }
 
-    private File model() { return new File(dir(), "model.task"); }
+    private File target(boolean lite) { return new File(dir(), lite ? "model.litertlm" : "model.task"); }
+    private File model() { File l = target(true); return l.isFile() ? l : target(false); }
+    boolean isLite() { return model().getName().endsWith(".litertlm"); }
     private File nameFile() { return new File(dir(), "model.name"); }
 
     String status() {
@@ -134,12 +136,13 @@ final class OfflineLlm {
                     }
                     if (part.length() < 1000000) { js("error", "The file is too small to be a model."); part.delete(); return; }
                     closeEngine();
-                    File m = model();
-                    if (m.exists()) m.delete();
-                    if (!part.renameTo(m)) { js("error", "Could not save the model."); return; }
                     String nm = urlIn.substring(urlIn.lastIndexOf('/') + 1);
                     int q = nm.indexOf('?');
-                    saveName(q > 0 ? nm.substring(0, q) : nm);
+                    if (q > 0) nm = nm.substring(0, q);
+                    target(true).delete();
+                    target(false).delete();
+                    if (!part.renameTo(target(nm.endsWith(".litertlm")))) { js("error", "Could not save the model."); return; }
+                    saveName(nm);
                     js("ready", "");
                 } catch (Exception e) {
                     js("error", "Download problem: " + e.getClass().getSimpleName() + ". Check the internet and try again (it continues where it stopped).");
@@ -172,10 +175,11 @@ final class OfflineLlm {
                         in.close();
                     }
                     closeEngine();
-                    File m = model();
-                    if (m.exists()) m.delete();
-                    if (!part.renameTo(m)) { js("error", "Could not save the model."); return; }
-                    saveName(name == null || name.isEmpty() ? "model.task" : name);
+                    String nm2 = name == null || name.isEmpty() ? "model.task" : name;
+                    target(true).delete();
+                    target(false).delete();
+                    if (!part.renameTo(target(nm2.endsWith(".litertlm")))) { js("error", "Could not save the model."); return; }
+                    saveName(nm2);
                     js("ready", "");
                 } catch (Exception e) {
                     js("error", "Could not copy the file: " + e.getClass().getSimpleName());
@@ -189,7 +193,9 @@ final class OfflineLlm {
             @Override public void run() {
                 closeEngine();
                 //noinspection ResultOfMethodCallIgnored
-                model().delete();
+                target(true).delete();
+                //noinspection ResultOfMethodCallIgnored
+                target(false).delete();
                 //noinspection ResultOfMethodCallIgnored
                 nameFile().delete();
                 //noinspection ResultOfMethodCallIgnored
@@ -199,13 +205,24 @@ final class OfflineLlm {
         });
     }
 
+    private LiteVision lite;
+
     private synchronized void closeEngine() {
         if (engine != null) { try { engine.close(); } catch (Throwable ignored) { } engine = null; }
+        if (lite != null) { lite.close(); }
+    }
+
+    /** Offline AI that can look at a picture. Needs a .litertlm model (for example Gemma). */
+    synchronized String generateLite(String system, String prompt, String imagePath) throws Exception {
+        if (!model().isFile()) throw new IllegalStateException("no model");
+        if (lite == null) lite = new LiteVision(ctx);
+        return lite.generate(model().getAbsolutePath(), imagePath, system, prompt);
     }
 
     /** Runs the model. The first call also loads it, which can take a little while. */
     synchronized String generate(String prompt) throws Exception {
         if (!model().isFile()) throw new IllegalStateException("no model");
+        if (isLite()) return generateLite("You are Nova, a friendly assistant.", prompt, null);
         if (engine == null) {
             LlmInference.LlmInferenceOptions opts = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(model().getAbsolutePath())

@@ -187,8 +187,16 @@ public class NovaBridge {
         JSONArray out = new JSONArray();
         JSONObject wiki = null;
         try {
-            String q = new JSONObject(body).optString("q", "").trim();
+            JSONObject req = new JSONObject(body);
+            String q = req.optString("q", "").trim();
             if (q.isEmpty() || q.length() > 300) { deliver(id, 400, "{}"); return; }
+            String kind = req.optString("kind", "web");
+            if ("youtube".equals(kind)) {
+                try { out = youtube(q, req.optBoolean("latest", false)); } catch (Exception ignored) { }
+                if (out.length() > 0) { deliver(id, 200, new JSONObject().put("results", out).toString()); return; }
+            }
+            String site = "tiktok".equals(kind) ? "tiktok.com" : "facebook".equals(kind) ? "facebook.com" : "instagram".equals(kind) ? "instagram.com" : "twitter".equals(kind) ? "x.com" : "youtube".equals(kind) ? "youtube.com/watch" : null;
+            if (site != null) q = "site:" + site + " " + q;
             String enc = java.net.URLEncoder.encode(q, "UTF-8");
             try {
                 String html = httpGet("https://html.duckduckgo.com/html/?q=" + enc);
@@ -211,6 +219,7 @@ public class NovaBridge {
                     }
                 } catch (Exception ignored) { }
             }
+            if (site != null) { deliver(id, 200, new JSONObject().put("results", out).toString()); return; }
             try {
                 String host = q.matches(".*[\\u0980-\\u09FF].*") ? "bn" : "en";
                 JSONArray arr = new JSONObject(httpGet("https://" + host + ".wikipedia.org/w/api.php?action=query&list=search&utf8=1&format=json&srlimit=3&srsearch=" + enc)).getJSONObject("query").getJSONArray("search");
@@ -239,21 +248,61 @@ public class NovaBridge {
         } catch (Exception e) { deliver(id, 500, "{}"); }
     }
 
+    /** YouTube search with no key: reads the results page. Newest first when asked. */
+    private JSONArray youtube(String q, boolean latest) throws Exception {
+        JSONArray out = new JSONArray();
+        String html = httpGet("https://www.youtube.com/results?hl=en&search_query=" + java.net.URLEncoder.encode(q, "UTF-8") + (latest ? "&sp=CAI%253D" : ""), 4000000, true);
+        int i = html.indexOf("ytInitialData = ");
+        if (i < 0) return out;
+        int st = html.indexOf('{', i), en = html.indexOf(";</script>", st);
+        if (st < 0 || en < 0) return out;
+        JSONObject d = new JSONObject(html.substring(st, en));
+        JSONArray secs = d.getJSONObject("contents").getJSONObject("twoColumnSearchResultsRenderer").getJSONObject("primaryContents").getJSONObject("sectionListRenderer").getJSONArray("contents");
+        for (int a = 0; a < secs.length() && out.length() < 6; a++) {
+            JSONObject isr = secs.getJSONObject(a).optJSONObject("itemSectionRenderer");
+            if (isr == null) continue;
+            JSONArray items = isr.optJSONArray("contents");
+            if (items == null) continue;
+            for (int b = 0; b < items.length() && out.length() < 6; b++) {
+                JSONObject v = items.getJSONObject(b).optJSONObject("videoRenderer");
+                if (v == null) continue;
+                String vid = v.optString("videoId");
+                if (vid.isEmpty()) continue;
+                JSONArray tr = v.optJSONObject("title") == null ? null : v.getJSONObject("title").optJSONArray("runs");
+                String title = tr != null && tr.length() > 0 ? tr.getJSONObject(0).optString("text") : "Video";
+                JSONArray or = v.optJSONObject("ownerText") == null ? null : v.getJSONObject("ownerText").optJSONArray("runs");
+                String ch = or != null && or.length() > 0 ? or.getJSONObject(0).optString("text") : "";
+                String when = v.optJSONObject("publishedTimeText") == null ? "" : v.getJSONObject("publishedTimeText").optString("simpleText");
+                String views = v.optJSONObject("viewCountText") == null ? "" : v.getJSONObject("viewCountText").optString("simpleText");
+                String len = v.optJSONObject("lengthText") == null ? "" : v.getJSONObject("lengthText").optString("simpleText");
+                StringBuilder sb = new StringBuilder(ch);
+                if (!when.isEmpty()) sb.append(sb.length() > 0 ? " · " : "").append(when);
+                if (!views.isEmpty()) sb.append(sb.length() > 0 ? " · " : "").append(views);
+                if (!len.isEmpty()) sb.append(sb.length() > 0 ? " · " : "").append(len);
+                out.put(new JSONObject().put("t", title).put("s", sb.toString()).put("u", "https://www.youtube.com/watch?v=" + vid).put("img", "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"));
+            }
+        }
+        return out;
+    }
+
     private static String clean(String s) {
         return s.replaceAll("<[^>]*>", "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replaceAll("\\s+", " ").trim();
     }
 
-    private static String httpGet(String u) throws Exception {
+    private static String httpGet(String u) throws Exception { return httpGet(u, 600000, false); }
+
+    private static String httpGet(String u, int cap, boolean desktop) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
         try {
             c.setConnectTimeout(8000);
-            c.setReadTimeout(10000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) NovaAI/1.0");
+            c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", desktop ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" : "Mozilla/5.0 (Linux; Android 13) NovaAI/1.0");
+            if (desktop) { c.setRequestProperty("Accept-Language", "en-US,en;q=0.9"); c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI"); }
             InputStream in = c.getInputStream();
             ByteArrayOutputStream buf = new ByteArrayOutputStream();
             byte[] chunk = new byte[8192];
             int n, total = 0;
-            while ((n = in.read(chunk)) > 0 && total < 600000) { buf.write(chunk, 0, n); total += n; }
+            while ((n = in.read(chunk)) > 0 && total < cap) { buf.write(chunk, 0, n); total += n; }
             return new String(buf.toByteArray(), StandardCharsets.UTF_8);
         } finally { c.disconnect(); }
     }
@@ -960,9 +1009,25 @@ public class NovaBridge {
 
     private void doOffline(String id, String body) {
         try {
-            String prompt = new JSONObject(body).optString("prompt", "");
+            JSONObject jo = new JSONObject(body);
+            String prompt = jo.optString("prompt", "");
             if (prompt.isEmpty() || prompt.length() > 20000) { deliver(id, 400, "{}"); return; }
-            String text = offline().generate(prompt);
+            String text;
+            if (offline().isLite()) {
+                String path = null;
+                String b64 = jo.optString("image", "");
+                if (!b64.isEmpty()) {
+                    int k = b64.indexOf(',');
+                    byte[] raw = android.util.Base64.decode(k >= 0 ? b64.substring(k + 1) : b64, android.util.Base64.DEFAULT);
+                    java.io.File f = new java.io.File(act.getCacheDir(), "vision.jpg");
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
+                    try { fo.write(raw); } finally { fo.close(); }
+                    path = f.getAbsolutePath();
+                }
+                text = offline().generateLite(jo.optString("system", "You are Nova, a friendly assistant."), prompt, path);
+            } else {
+                text = offline().generate(prompt);
+            }
             deliver(id, 200, new JSONObject().put("text", text == null ? "" : text).toString());
         } catch (Throwable e) {
             try { deliver(id, 500, new JSONObject().put("error", String.valueOf(e.getMessage())).toString()); } catch (Exception ignored) { }

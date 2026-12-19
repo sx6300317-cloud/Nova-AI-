@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
 
 import java.security.MessageDigest
@@ -29,7 +30,7 @@ def appIdValue = 'ai.nova.app'
 
 android {
     namespace 'ai.nova.app'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId appIdValue
@@ -56,6 +57,8 @@ android {
         }
     }
 
+    kotlinOptions { jvmTarget = '17' }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -76,6 +79,7 @@ android {
 dependencies {
     implementation 'androidx.webkit:webkit:1.11.0'
     implementation 'com.google.mediapipe:tasks-genai:0.10.24'
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'
 }
 
 if (secret('GROQ_API_KEY').isEmpty() || secret('GEMINI_API_KEY').isEmpty()) {
