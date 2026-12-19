@@ -182,16 +182,18 @@ public class NovaBridge {
     }
 
     /** Turns a recorded sound (16 kHz wav, base64) into text with Groq Whisper. Used so listening can be silent (no recogniser beep). */
-    /** Live web search for any AI: DuckDuckGo results, then Wikipedia as a backup. Returns {"results":[{"t","s","u"}]}. */
+    /** Live web search with no key: DuckDuckGo, then Bing, plus a Wikipedia summary. Returns {"results":[{"t","s","u"}],"wiki":{"t","x","u"}}. */
     private void doWebSearch(String id, String body) {
         JSONArray out = new JSONArray();
+        JSONObject wiki = null;
         try {
             String q = new JSONObject(body).optString("q", "").trim();
             if (q.isEmpty() || q.length() > 300) { deliver(id, 400, "{}"); return; }
+            String enc = java.net.URLEncoder.encode(q, "UTF-8");
             try {
-                String html = httpGet("https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(q, "UTF-8"));
+                String html = httpGet("https://html.duckduckgo.com/html/?q=" + enc);
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("class=\"result__a\"[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>.*?class=\"result__snippet\"[^>]*>(.*?)</a>", java.util.regex.Pattern.DOTALL).matcher(html);
-                while (m.find() && out.length() < 5) {
+                while (m.find() && out.length() < 6) {
                     String u = m.group(1);
                     int k = u.indexOf("uddg=");
                     if (k >= 0) { u = u.substring(k + 5); int e = u.indexOf('&'); if (e > 0) u = u.substring(0, e); u = java.net.URLDecoder.decode(u, "UTF-8"); }
@@ -200,18 +202,41 @@ public class NovaBridge {
                 }
             } catch (Exception ignored) { }
             if (out.length() == 0) {
-                boolean bn = q.matches(".*[\\u0980-\\u09FF].*");
-                String host = bn ? "bn" : "en";
-                String js = httpGet("https://" + host + ".wikipedia.org/w/api.php?action=query&list=search&utf8=1&format=json&srlimit=4&srsearch=" + java.net.URLEncoder.encode(q, "UTF-8"));
-                JSONArray arr = new JSONObject(js).getJSONObject("query").getJSONArray("search");
-                for (int n = 0; n < arr.length(); n++) {
-                    JSONObject o = arr.getJSONObject(n);
-                    String ti = o.optString("title");
-                    out.put(new JSONObject().put("t", ti).put("s", clean(o.optString("snippet"))).put("u", "https://" + host + ".wikipedia.org/wiki/" + java.net.URLEncoder.encode(ti.replace(' ', '_'), "UTF-8")));
-                }
+                try {
+                    String html = httpGet("https://www.bing.com/search?setlang=en&q=" + enc);
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("<li class=\"b_algo\".*?<h2[^>]*><a[^>]*href=\"(http[^\"]+)\"[^>]*>(.*?)</a></h2>(.*?)</li>", java.util.regex.Pattern.DOTALL).matcher(html);
+                    while (m.find() && out.length() < 6) {
+                        java.util.regex.Matcher sp = java.util.regex.Pattern.compile("<p[^>]*>(.*?)</p>", java.util.regex.Pattern.DOTALL).matcher(m.group(3));
+                        out.put(new JSONObject().put("t", clean(m.group(2))).put("s", sp.find() ? clean(sp.group(1)) : "").put("u", m.group(1)));
+                    }
+                } catch (Exception ignored) { }
             }
+            try {
+                String host = q.matches(".*[\\u0980-\\u09FF].*") ? "bn" : "en";
+                JSONArray arr = new JSONObject(httpGet("https://" + host + ".wikipedia.org/w/api.php?action=query&list=search&utf8=1&format=json&srlimit=3&srsearch=" + enc)).getJSONObject("query").getJSONArray("search");
+                if (arr.length() > 0) {
+                    String ti = arr.getJSONObject(0).optString("title");
+                    String pu = "https://" + host + ".wikipedia.org/wiki/" + java.net.URLEncoder.encode(ti.replace(' ', '_'), "UTF-8");
+                    try {
+                        JSONObject sm = new JSONObject(httpGet("https://" + host + ".wikipedia.org/api/rest_v1/page/summary/" + java.net.URLEncoder.encode(ti.replace(' ', '_'), "UTF-8")));
+                        String ex = sm.optString("extract", "");
+                        if (!ex.isEmpty()) wiki = new JSONObject().put("t", ti).put("x", ex.length() > 600 ? ex.substring(0, 600) + "…" : ex).put("u", pu);
+                    } catch (Exception ignored) { }
+                    if (out.length() == 0) {
+                        for (int n = 0; n < arr.length(); n++) {
+                            JSONObject o = arr.getJSONObject(n);
+                            String t2 = o.optString("title");
+                            out.put(new JSONObject().put("t", t2).put("s", clean(o.optString("snippet"))).put("u", "https://" + host + ".wikipedia.org/wiki/" + java.net.URLEncoder.encode(t2.replace(' ', '_'), "UTF-8")));
+                        }
+                    }
+                }
+            } catch (Exception ignored) { }
         } catch (Exception ignored) { }
-        try { deliver(id, 200, new JSONObject().put("results", out).toString()); } catch (Exception e) { deliver(id, 500, "{}"); }
+        try {
+            JSONObject res = new JSONObject().put("results", out);
+            if (wiki != null) res.put("wiki", wiki);
+            deliver(id, 200, res.toString());
+        } catch (Exception e) { deliver(id, 500, "{}"); }
     }
 
     private static String clean(String s) {
