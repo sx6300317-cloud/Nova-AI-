@@ -79,7 +79,7 @@ android {
 dependencies {
     implementation 'androidx.webkit:webkit:1.11.0'
     implementation 'com.google.mediapipe:tasks-genai:0.10.24'
-    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:[0.10.0,0.20.0)'
 }
 
 if (secret('GROQ_API_KEY').isEmpty() || secret('GEMINI_API_KEY').isEmpty()) {
