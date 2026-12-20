@@ -34,6 +34,9 @@ public class MainActivity extends Activity {
     private static final int RC_STARTUP = 1;
     private static final int RC_WEB = 2;
     private static final int RC_FILE = 3;
+    private static final int RC_IMG = 8;
+    private static final int RC_IMGCAM = 9;
+    private Uri imgCamUri;
     private static final int RC_CAMERA = 4;
     private static final int RC_APK = 5;
     private static final int RC_PROJ = 6;
@@ -63,7 +66,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        s.setAllowContentAccess(true);
 
         bridge = new NovaBridge(this, web);
         web.addJavascriptInterface(bridge, "NovaNative");
@@ -246,6 +249,19 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        if (requestCode == RC_IMG || requestCode == RC_IMGCAM) {
+            List<Uri> uris = new ArrayList<>();
+            if (resultCode == Activity.RESULT_OK) {
+                if (requestCode == RC_IMGCAM) { if (imgCamUri != null) uris.add(imgCamUri); }
+                else if (data != null) {
+                    if (data.getClipData() != null) {
+                        for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+                    } else if (data.getData() != null) uris.add(data.getData());
+                }
+            }
+            if (!uris.isEmpty()) bridge.deliverImages(uris);
+            return;
+        }
         if (requestCode == RC_PROJ) {
             if (resultCode == Activity.RESULT_OK && data != null) {
                 LiveService.beginProjection(this, resultCode, data);
@@ -277,6 +293,31 @@ public class MainActivity extends Activity {
             cb.onReceiveValue(resultCode == Activity.RESULT_OK && cameraUri != null ? new Uri[]{cameraUri} : null);
         } else {
             cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+        }
+    }
+
+    /** Native photo picker: decodes the picked images here and hands them to the page as base64, so no content:// URI ever reaches the WebView. */
+    void pickImages(boolean camera) {
+        try {
+            if (camera && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                File dir = new File(getCacheDir(), "captures");
+                //noinspection ResultOfMethodCallIgnored
+                dir.mkdirs();
+                File photo = File.createTempFile("photo_", ".jpg", dir);
+                imgCamUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photo);
+                Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                cam.putExtra(MediaStore.EXTRA_OUTPUT, imgCamUri);
+                cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(cam, RC_IMGCAM);
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(Intent.createChooser(i, "Photos"), RC_IMG);
+        } catch (Exception e) {
+            bridge.runJsPublic("window.__novaPicked&&window.__novaPicked('[]')");
         }
     }
 

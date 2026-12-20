@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +30,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -1032,6 +1034,52 @@ public class NovaBridge {
         } catch (Throwable e) {
             try { deliver(id, 500, new JSONObject().put("error", String.valueOf(e.getMessage())).toString()); } catch (Exception ignored) { }
         }
+    }
+
+    void runJsPublic(String js) { runJs(js); }
+
+    @JavascriptInterface
+    public void pickImages(final boolean camera) {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { act.pickImages(camera); }
+        });
+    }
+
+    void deliverImages(final List<Uri> uris) {
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                org.json.JSONArray out = new org.json.JSONArray();
+                for (Uri u : uris) {
+                    try {
+                        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                        o.inJustDecodeBounds = true;
+                        try (java.io.InputStream in = act.getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+                        int s = 1;
+                        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= 1400) s *= 2;
+                        android.graphics.BitmapFactory.Options o2 = new android.graphics.BitmapFactory.Options();
+                        o2.inSampleSize = s;
+                        android.graphics.Bitmap bm;
+                        try (java.io.InputStream in = act.getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, o2); }
+                        if (bm == null) continue;
+                        try (java.io.InputStream in = act.getContentResolver().openInputStream(u)) {
+                            int deg = 0;
+                            int ori = new android.media.ExifInterface(in).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+                            if (ori == 6) deg = 90; else if (ori == 3) deg = 180; else if (ori == 8) deg = 270;
+                            if (deg != 0) {
+                                android.graphics.Matrix m = new android.graphics.Matrix();
+                                m.postRotate(deg);
+                                bm = android.graphics.Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+                            }
+                        } catch (Throwable ignored) { }
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, bo);
+                        out.put(new JSONObject().put("name", "photo_" + System.currentTimeMillis() + ".jpg").put("mime", "image/jpeg")
+                                .put("b64", android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP)));
+                    } catch (Throwable ignored) { }
+                }
+                runJs("window.__novaPicked&&window.__novaPicked(" + JSONObject.quote(out.toString()) + ")");
+            }
+        });
     }
 
     private void runJs(final String js) {
