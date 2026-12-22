@@ -1239,7 +1239,12 @@ public class NovaBridge {
                         done = arg;
                     }
                     if (num.length() < 3) return "ERR";
-                    i = new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + num));   // opens the dialer; the person presses call
+                    if (act.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
+                        i = new Intent(Intent.ACTION_CALL, android.net.Uri.parse("tel:" + num));   // calls straight away
+                    else {
+                        act.runOnUiThread(new Runnable() { @Override public void run() { act.requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 9); } });
+                        i = new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + num));   // dialer until the person allows direct calls
+                    }
                     if (done.equals(arg) && arg.matches("[0-9+\\s-]+")) done = num;
                     break;
                 }
