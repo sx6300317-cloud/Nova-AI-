@@ -1604,8 +1604,14 @@ function speakText(text,done){
 
 /* voice: mode = dictate | live | wake */
 function stopRec(){if(rec){rec.onend=null;rec.abort();rec=null}$('mic').classList.remove('on');try{recBarShow(false)}catch(e){}}
+/* Nova is behind another app: the phone listens natively (microphone in the foreground service) and hands over the text */
+window.__novaHeard=t=>{if($('live').hidden)return;$('orb').style.scale=1;liveHear(t,false)};
+window.__novaBgFail=msg=>{try{NovaNative.bgListenStop()}catch(e){};bgBroken=true;$('cap').textContent=msg;if(!$('live').hidden)setTimeout(resume,300)};
+let bgBroken=false;
+function bgListen(){try{return !bgBroken&&!!(window.NovaNative&&NovaNative.bgListenStart&&NovaNative.bgListenStart())}catch(e){return false}}
 function listen(m){
   stopRec();mode=m;
+  if(m==='live'&&appHidden()&&bgListen()){$('status').textContent='Listening…';return}
   if(!SR){if(m!=='wake')alertMsg('Voice recognition is not supported here. Open in Chrome.');return}
   const C=pickSR(m);rec=new C();rec.lang=$('lang').value;rec.continuous=m==='wake';
   let failed=false;
@@ -1664,7 +1670,7 @@ function resume(){
 function alertMsg(t){$('cap').textContent=t;if($('live').hidden)add('assistant',t)}
 
 let screenNative=false,livePoll=null;
-function liveSync(){try{window.NovaNative&&NovaNative.liveState&&NovaNative.liveState(muted)}catch(e){}}
+function liveSync(){try{if(muted)NovaNative.bgListenStop()}catch(e){}try{window.NovaNative&&NovaNative.liveState&&NovaNative.liveState(muted)}catch(e){}}
 window.__novaLive=a=>{
   if(a==='mute'){if(!$('live').hidden)$('mute').onclick()}
   else if(a==='end'){if(!$('live').hidden)$('end').onclick()}
@@ -1677,7 +1683,7 @@ function openLive(){$('live').hidden=false;muted=false;$('mute').classList.remov
     if(window.NovaNative&&NovaNative.liveStart){
       NovaNative.liveStart();liveSync();
       try{const fi=localStorage.getItem('faceImg');if(fi&&NovaNative.liveFace)NovaNative.liveFace(fi)}catch(e){}
-      clearInterval(livePoll);let wasHid=appHidden();livePoll=setInterval(()=>{try{const a=NovaNative.pollLive();if(a)window.__novaLive(a);const h=appHidden();if(h!==wasHid){wasHid=h;if(!$('live').hidden&&!muted&&!busy&&!(synth&&synth.speaking)){stopRec();listen('live')}}}catch(e){}},500);
+      clearInterval(livePoll);let wasHid=appHidden();livePoll=setInterval(()=>{try{const a=NovaNative.pollLive();if(a)window.__novaLive(a);const h=appHidden();if(h!==wasHid){wasHid=h;if(!h){try{NovaNative.bgListenStop()}catch(e){}bgBroken=false}if(!$('live').hidden&&!muted&&!busy&&!(synth&&synth.speaking)){stopRec();listen('live')}}}catch(e){}},500);
     }
   }catch(e){}
   if(window.NovaNative&&!(hasGemini()||hasGroq()))$('cap').textContent='For silent listening (no beep) add a free Gemini or Groq key in Settings, Connectors.';
@@ -1695,7 +1701,7 @@ $('scr').onclick=()=>{
 };
 $('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);liveSync();muted?(stopRec(),micClose(),$('status').textContent='Muted'):listen('live')};
 $('orb').onclick=()=>{turn++;busy=false;synth?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
-$('end').onclick=()=>{$('live').hidden=true;clearInterval(livePoll);livePoll=null;stopRec();micClose();stopStream();synth?.cancel();mode='';
+$('end').onclick=()=>{try{NovaNative.bgListenStop()}catch(e){}$('live').hidden=true;clearInterval(livePoll);livePoll=null;stopRec();micClose();stopStream();synth?.cancel();mode='';
   try{if(screenNative)NovaNative.screenStop();window.NovaNative&&NovaNative.liveStop&&NovaNative.liveStop()}catch(e){}
   screenNative=false;$('scr').classList.remove('on');resume()};
 $('liveBtn').onclick=()=>$('txt').value.trim()||files.length?send():openLive();

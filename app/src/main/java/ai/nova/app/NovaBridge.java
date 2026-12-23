@@ -328,13 +328,21 @@ public class NovaBridge {
     }
 
     private void doTranscribe(String id, String body) {
+        int[] c = new int[1];
+        String r = transcribeRaw(body, c);
+        deliver(id, c[0], r);
+    }
+
+    boolean hasGroqKey() { return vault.has("groq") || !groqKey.isEmpty(); }
+
+    String transcribeRaw(String body, int[] codeOut) {
         try {
             JSONObject j = new JSONObject(body);
             byte[] wav = Base64.decode(j.optString("wav", ""), Base64.DEFAULT);
             String lang = j.optString("lang", "");
             String key = vault.has("groq") ? vault.get("groq") : groqKey;
-            if (key.isEmpty()) { deliver(id, 401, "{}"); return; }
-            if (wav.length < 100 || wav.length > 20 * 1024 * 1024) { deliver(id, 400, "{}"); return; }
+            if (key.isEmpty()) { codeOut[0] = 401; return "{}"; }
+            if (wav.length < 100 || wav.length > 20 * 1024 * 1024) { codeOut[0] = 400; return "{}"; }
             String bnd = "----nova" + System.currentTimeMillis();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             java.util.LinkedHashMap<String, String> fields = new java.util.LinkedHashMap<>();
@@ -367,12 +375,14 @@ public class NovaBridge {
                 try { os.write(data); } finally { os.close(); }
                 int code = c.getResponseCode();
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-                deliver(id, code, in == null ? "{}" : readAll(in));
+                codeOut[0] = code;
+                return in == null ? "{}" : readAll(in);
             } finally {
                 c.disconnect();
             }
         } catch (Exception e) {
-            deliver(id, 0, "{}");
+            codeOut[0] = 0;
+            return "{}";
         }
     }
 
@@ -1156,6 +1166,17 @@ public class NovaBridge {
             }
         });
     }
+
+    private BgListen bg;
+
+    @JavascriptInterface
+    public boolean bgListenStart() {
+        if (bg == null) bg = new BgListen(act.getApplicationContext(), this);
+        return bg.start();
+    }
+
+    @JavascriptInterface
+    public void bgListenStop() { if (bg != null) bg.stop(); }
 
     /** False while the app is behind another app (the floating bubble is showing). */
     @JavascriptInterface
