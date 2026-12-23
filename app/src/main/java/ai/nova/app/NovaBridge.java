@@ -338,10 +338,10 @@ public class NovaBridge {
             String bnd = "----nova" + System.currentTimeMillis();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             java.util.LinkedHashMap<String, String> fields = new java.util.LinkedHashMap<>();
-            String model = j.optString("model", "whisper-large-v3");
+            String model = j.optString("model", "whisper-large-v3-turbo");
             if (!model.equals("whisper-large-v3") && !model.equals("whisper-large-v3-turbo")) model = "whisper-large-v3";
             fields.put("model", model);
-            fields.put("response_format", "verbose_json");   // gives per-sentence confidence, so unclear speech can be caught
+            fields.put("response_format", j.has("model") ? "verbose_json" : "json");   // verbose gives per-sentence confidence for the smart checks
             fields.put("temperature", "0");
             if (lang.matches("[a-z]{2,3}")) fields.put("language", lang);   // empty = Whisper detects English / Bengali by itself
             String hint = j.optString("prompt", "");

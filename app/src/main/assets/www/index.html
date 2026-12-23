@@ -231,6 +231,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <section id="prefs" class="sheet" hidden>
 <h1 style="flex:0">Settings</h1>
 <label>Language<select id="lang"><option value="en-US">English</option><option value="bn-BD">Bengali</option></select></label>
+<label><input type="checkbox" id="smartstt"> Smart speech checks (beta): auto English/Bengali, ask to repeat unclear speech, wait for unfinished sentences. Leave off for the plain live chat.</label>
 <label>Speech recognition language<select id="sttlang"><option value="auto">Auto (English and Bengali)</option><option value="en">English only</option><option value="bn">Bengali only</option></select></label>
 <label>Names and words Nova should recognise (one per line)<textarea id="vocab" rows="3" placeholder="Tanvir&#10;Rafiq&#10;my project name"></textarea></label>
 <label>Voice<select id="voice"><option value="">Default</option></select></label>
@@ -357,6 +358,7 @@ function micClose(){
   try{m.stream.getTracks().forEach(x=>x.stop())}catch(e){}
   try{m.ctx.close()}catch(e){}
 }
+const smartStt=()=>getPref('smartstt','0')==='1';   /* the stricter speech checks are optional: off = the plain live chat that always worked */
 function flat(chunks){let n=0;chunks.forEach(c=>n+=c.length);const o=new Float32Array(n);let k=0;chunks.forEach(c=>{o.set(c,k);k+=c.length});return o}
 class RecSR{
   constructor(){this.lang='en-US';this.continuous=false;this.dead=false}
@@ -367,8 +369,8 @@ class RecSR{
     try{
       m=await micOpen();ctx=m.ctx;
       if(me.dead){cleanup();return}
-      const chunks=[];let heard=0,quiet=0,spoke=false,noise=0.02,frames=0,total=0,voiced=0;const t0=Date.now();
-      const tx=async(wav,ms)=>{
+      const chunks=[];let heard=0,quiet=0,spoke=false,noise=smartStt()?0.02:9,frames=0,total=0,voiced=0;const t0=Date.now();
+      const txSmart=async(wav,ms)=>{
         let text='',ok=false,low=false,noSpeech=false,conf=1;
         const hint=novaStt.vocab(getPref('vocab',''),(chats[cur]||[]).filter(m=>m.role==='user').map(m=>m.text));
         const pref=getPref('sttlang','auto');
@@ -404,6 +406,28 @@ class RecSR{
         }
         return{text,ok,low,noSpeech,conf};
       };
+      const txOld=async wav=>{
+        let text='',ok=false;
+        if(hasGroq()){
+          try{
+            const r=await native('transcribe','',{wav,lang:(me.lang||'').slice(0,2).toLowerCase()});
+            if(r.status!==200)throw new Error('http '+r.status);
+            text=String(JSON.parse(r.text).text||'').trim();ok=true;
+          }catch(e){}
+        }
+        if(!ok&&hasGemini()){
+          try{
+            const r=await geminiRun({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:wav}},
+              {text:'Write down exactly what is said in this audio, in the language spoken (hint: '+me.lang+'). Output only the words, nothing else. If there is no clear speech, output nothing.'}]}],
+              generationConfig:{maxOutputTokens:600,temperature:0}});
+            if(r.status!==200)throw new Error('http '+r.status);
+            const parts=(JSON.parse(r.text).candidates||[{}])[0].content;
+            text=((parts&&parts.parts)||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();ok=true;
+          }catch(e){}
+        }
+        return{text,ok};
+      };
+      const tx=(wav,ms)=>smartStt()?txSmart(wav,ms):txOld(wav);
       let finished=false,lastI=0,busyI=false;
       const interim=async()=>{
         if(busyI||finished||me.dead)return;busyI=true;lastI=Date.now();
@@ -432,14 +456,15 @@ class RecSR{
         const rms=Math.sqrt(s/d.length),dur=d.length/ctx.sampleRate*1000;
         if(window.__lvl)window.__lvl(rms);
         frames++;
-        noise=rms<noise?rms:noise*1.01+0.00002;   /* background level: follows the quietest moments and rises slowly, so it also works in a noisy room */
-        const thr=Math.max(0.004,Math.min(noise*2.5,0.05));
+        let thr;
+        if(smartStt()){noise=rms<noise?rms:noise*1.01+0.00002;thr=Math.max(0.004,Math.min(noise*2.5,0.05))}   /* background level follows the quietest moments */
+        else{if(frames<=6)noise=Math.min(noise,rms);thr=Math.max(0.005,Math.min(noise,0.05)*2.2)}
         chunks.push(new Float32Array(d));total+=dur;
         if(rms>thr){heard+=dur;voiced+=dur;quiet=0;if(!spoke&&heard>=80){spoke=true;me.onspeechstart&&me.onspeechstart()}}
         else{quiet+=dur;if(!spoke)heard=0}
         if(me.force)finish();
         else if(me.dictate){if(total>110000)finish();else if(spoke&&!busyI&&Date.now()-lastI>2400+total/12)interim()}
-        else if(spoke&&quiet>=(voiced<1500?1300:1700))finish();   /* longer pauses are allowed inside long sentences */
+        else if(spoke&&quiet>=(smartStt()?(voiced<1500?1300:1700):1500))finish();   /* longer pauses are allowed inside long sentences */
         else if(!spoke&&Date.now()-t0>12000)finish();
         else if(total>40000)finish();
         if(!spoke&&chunks.length>8)chunks.shift();   /* keep only a little before the speech starts */
@@ -1515,7 +1540,7 @@ async function send(q){
     }
     note=await describe(list);img=ph||frame();
   }catch(e){}
-  if(!img){for(let k=chat.length-1;k>=0&&k>=chat.length-8;k--){if(chat[k].img){img=chat[k].img;break}}}   /* follow-up questions keep using the latest photo */
+  if(!img&&!isLive()){for(let k=chat.length-1;k>=0&&k>=chat.length-8;k--){if(chat[k].img){img=chat[k].img;break}}}   /* follow-up questions keep using the latest photo */
   if(!chat.length)$('chat').innerHTML='';
   const others=list.filter(f=>f!==pic||!ph);
   chat.push({role:'user',text:q,img:ph,files:others,note,media});
@@ -1616,6 +1641,7 @@ function listen(m){
 let liveFrag='',liveFragT=null,liveLow=0;
 function liveHear(t,low){
   clearTimeout(liveFragT);
+  if(!smartStt()){send(t);return}
   if(low&&liveLow<1){liveLow++;liveFrag='';$('cap').textContent='I am not sure I heard that right: "'+t+'"';say('Sorry, I did not catch that clearly. Could you say it again?');return}
   liveLow=0;
   const full=(liveFrag?liveFrag+' ':'')+t;
@@ -1909,6 +1935,7 @@ window.__novaWake=cmd=>{
   if(cmd.length>1)setTimeout(()=>send(cmd),1300);
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
+$('smartstt').checked=smartStt();$('smartstt').onchange=()=>setPref('smartstt',$('smartstt').checked?'1':'0');
 $('sttlang').value=getPref('sttlang','auto');$('sttlang').onchange=()=>setPref('sttlang',$('sttlang').value);
 $('vocab').value=getPref('vocab','');$('vocab').oninput=()=>setPref('vocab',$('vocab').value);
 $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');

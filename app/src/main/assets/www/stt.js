@@ -2,14 +2,15 @@
 (function(){
   /* Proper 16 kHz conversion: windowed-sinc low-pass first, so sounds above 8 kHz cannot fold back into the voice range.
      (The old code just picked every n-th sample, which makes "s", "f", "sh" sounds turn into noise and words come out wrong.) */
+  const Z=6,RES=256,TAB=(()=>{const n=2*Z*RES+1,h=new Float32Array(n);for(let i=0;i<n;i++){const x=(i/RES)-Z,a=Math.PI*x,s=x===0?1:Math.sin(a)/a;h[i]=s*(0.5+0.5*Math.cos(Math.PI*x/Z))}return h})();
   function resample16(x,rate){
     if(rate===16000)return x;
-    const k=rate/16000,n=Math.floor(x.length/k),o=new Float32Array(n),Z=6,hw=Math.ceil(Z*k);
+    const k=rate/16000,n=Math.floor(x.length/k),o=new Float32Array(n),hw=Math.ceil(Z*k);
     for(let i=0;i<n;i++){
       const c=i*k;let s=0,w=0;
       for(let j=Math.max(0,Math.ceil(c-hw));j<=Math.min(x.length-1,Math.floor(c+hw));j++){
-        const t=(j-c)/k,a=Math.PI*t,sinc=t===0?1:Math.sin(a)/a,win=0.5+0.5*Math.cos(Math.PI*(j-c)/hw),h=sinc*win;
-        s+=x[j]*h;w+=h;
+        const u=(j-c)/k;if(u<=-Z||u>=Z)continue;
+        const h=TAB[Math.round((u+Z)*RES)];s+=x[j]*h;w+=h;
       }
       o[i]=w?s/w:0;
     }
