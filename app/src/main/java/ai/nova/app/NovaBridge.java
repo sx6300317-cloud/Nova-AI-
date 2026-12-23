@@ -338,10 +338,14 @@ public class NovaBridge {
             String bnd = "----nova" + System.currentTimeMillis();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             java.util.LinkedHashMap<String, String> fields = new java.util.LinkedHashMap<>();
-            fields.put("model", "whisper-large-v3-turbo");
-            fields.put("response_format", "json");
+            String model = j.optString("model", "whisper-large-v3");
+            if (!model.equals("whisper-large-v3") && !model.equals("whisper-large-v3-turbo")) model = "whisper-large-v3";
+            fields.put("model", model);
+            fields.put("response_format", "verbose_json");   // gives per-sentence confidence, so unclear speech can be caught
             fields.put("temperature", "0");
-            if (lang.matches("[a-z]{2,3}")) fields.put("language", lang);
+            if (lang.matches("[a-z]{2,3}")) fields.put("language", lang);   // empty = Whisper detects English / Bengali by itself
+            String hint = j.optString("prompt", "");
+            if (!hint.isEmpty()) fields.put("prompt", hint.length() > 600 ? hint.substring(0, 600) : hint);
             for (Map.Entry<String, String> e : fields.entrySet()) {
                 out.write(("--" + bnd + "\r\nContent-Disposition: form-data; name=\"" + e.getKey() + "\"\r\n\r\n" + e.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
             }
@@ -591,6 +595,8 @@ public class NovaBridge {
                 ArrayList<String> list = results == null ? null
                         : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 unmuteSoon();
+                float[] cs = results == null ? null : results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                if (cs != null && cs.length > 0) stt("conf", String.valueOf(cs[0]));
                 if (list != null && !list.isEmpty()) stt("result", list.get(0));
                 stt("end", "");
             }
@@ -624,7 +630,7 @@ public class NovaBridge {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, (lang == null || lang.isEmpty()) ? "en-US" : lang);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partial);
         if (offline) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         // Wait a little longer before deciding you finished talking, so short pauses do not cut you off.
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, partial ? 3000L : 1800L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);

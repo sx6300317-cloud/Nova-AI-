@@ -231,6 +231,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <section id="prefs" class="sheet" hidden>
 <h1 style="flex:0">Settings</h1>
 <label>Language<select id="lang"><option value="en-US">English</option><option value="bn-BD">Bengali</option></select></label>
+<label>Speech recognition language<select id="sttlang"><option value="auto">Auto (English and Bengali)</option><option value="en">English only</option><option value="bn">Bengali only</option></select></label>
+<label>Names and words Nova should recognise (one per line)<textarea id="vocab" rows="3" placeholder="Tanvir&#10;Rafiq&#10;my project name"></textarea></label>
 <label>Voice<select id="voice"><option value="">Default</option></select></label>
 <label>Voice style<select id="vstyle"><option value="natural">Natural</option><option value="deep">Deep</option><option value="soft">Soft</option><option value="bright">Bright</option><option value="child">Child-like</option><option value="fast">Fast</option><option value="slow">Slow</option></select></label>
 <label>Speed <input type="range" id="vrate" min="0.5" max="1.6" step="0.05" value="1"></label>
@@ -289,6 +291,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <script src="worlddata.js"></script>
 <script src="offmap.js"></script>
 <script src="voiceid.js"></script>
+<script src="stt.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const WAVE='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 8v8M10 3v18M15 7v10M20 10v3" stroke-width="2.2"/></svg>',SEND='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-width="2.2"/></svg>';
@@ -306,7 +309,8 @@ window.__novaSTT=(type,data)=>{
   else if(type==='speechend')r.onspeechend&&r.onspeechend();
   else if(type==='partial')r.oninterim&&r.oninterim(data);
   else if(type==='rms'){window.__lvl&&window.__lvl(Math.max(0,(parseFloat(data)+2)/12)/9)}
-  else if(type==='result')r.onresult&&r.onresult({results:[[{transcript:data}]]});
+  else if(type==='conf')r.lastConf=parseFloat(data);
+  else if(type==='result')r.onresult&&r.onresult({results:[[{transcript:data,confidence:r.lastConf,low:r.lastConf>0&&r.lastConf<0.3}]]});
   else if(type==='error')r.onerror&&r.onerror({error:data});
   else if(type==='end'){curSR=null;r.onend&&r.onend()}
 };
@@ -324,9 +328,9 @@ function wavOf(chunks,rate){
   let n=0;chunks.forEach(c=>n+=c.length);
   const all=new Float32Array(n);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length});
   let pk=0;for(let i=0;i<n;i++){const a=Math.abs(all[i]);if(a>pk)pk=a}
-  if(pk>0.002&&pk<0.5){const g=Math.min(10,0.8/pk);for(let i=0;i<n;i++)all[i]*=g}   /* quiet voice: make it louder before it is sent */
-  const k=rate/16000,len=Math.floor(n/k),pcm=new Int16Array(len);
-  for(let i=0;i<len;i++){const s=Math.max(-1,Math.min(1,all[Math.floor(i*k)]));pcm[i]=s<0?s*32768:s*32767}
+  if(pk>0.002&&pk<0.5){const g=Math.min(6,0.8/pk);for(let i=0;i<n;i++)all[i]*=g}   /* quiet voice: make it louder before it is sent */
+  const rs=novaStt.resample16(all,rate),len=rs.length,pcm=new Int16Array(len);   /* low-pass filtered conversion to 16 kHz */
+  for(let i=0;i<len;i++){const s=Math.max(-1,Math.min(1,rs[i]));pcm[i]=s<0?s*32768:s*32767}
   const buf=new ArrayBuffer(44+len*2),v=new DataView(buf),w=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))};
   w(0,'RIFF');v.setUint32(4,36+len*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
   v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,len*2,true);
@@ -363,32 +367,47 @@ class RecSR{
     try{
       m=await micOpen();ctx=m.ctx;
       if(me.dead){cleanup();return}
-      const chunks=[];let heard=0,quiet=0,spoke=false,noise=9,frames=0,total=0;const t0=Date.now();
-      const tx=async wav=>{
-        let text='',ok=false;
+      const chunks=[];let heard=0,quiet=0,spoke=false,noise=0.02,frames=0,total=0,voiced=0;const t0=Date.now();
+      const tx=async(wav,ms)=>{
+        let text='',ok=false,low=false,noSpeech=false,conf=1;
+        const hint=novaStt.vocab(getPref('vocab',''),(chats[cur]||[]).filter(m=>m.role==='user').map(m=>m.text));
+        const pref=getPref('sttlang','auto');
         if(hasGroq()){
           try{
-            const r=await native('transcribe','',{wav,lang:(me.lang||'').slice(0,2).toLowerCase()});
-            if(r.status!==200)throw new Error('http '+r.status);
-            text=String(JSON.parse(r.text).text||'').trim();ok=true;
+            const call=async(lang,model)=>{
+              const r=await native('transcribe','',{wav,lang,model,prompt:hint});
+              if(r.status!==200)throw new Error('http '+r.status);
+              return novaStt.judge(JSON.parse(r.text),ms);
+            };
+            let first=pref==='auto'?'':pref,j;
+            try{j=await call(first,'whisper-large-v3')}catch(e){j=await call(first,'whisper-large-v3-turbo')}
+            /* Auto mode: if Whisper guessed some other language, redo it in the language used last (English or Bengali) */
+            if(pref==='auto'&&j.lang&&!/^(english|bengali|bangla|en|bn)$/.test(j.lang)&&!j.noSpeech){
+              try{j=await call(RecSR.last||'en','whisper-large-v3')}catch(e){}
+            }
+            if(pref==='auto'&&/bengali|bangla/.test(j.lang))RecSR.last='bn';else if(pref==='auto'&&/english/.test(j.lang))RecSR.last='en';
+            text=j.noSpeech?'':j.text;low=j.low;noSpeech=j.noSpeech;conf=j.conf;ok=true;
           }catch(e){}
         }
         if(!ok&&hasGemini()){
           try{
+            const lh=pref==='en'?'English':pref==='bn'?'Bengali':'English or Bengali (or a mix of both)';
             const r=await geminiRun({contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:wav}},
-              {text:'Write down exactly what is said in this audio, in the language spoken (hint: '+me.lang+'). Output only the words, nothing else. If there is no clear speech, output nothing.'}]}],
+              {text:'Transcribe this audio exactly, word for word, in the language spoken ('+lh+'). Write Bengali in Bengali script and English in English letters. Do not answer, translate, summarise, correct or add anything. Possible names and terms (use only to spell words that are really said): '+hint+'\nIf there is no clear speech output nothing. If part is unclear, write [unclear] in its place. Output only the words.'}]}],
               generationConfig:{maxOutputTokens:600,temperature:0}});
             if(r.status!==200)throw new Error('http '+r.status);
             const parts=(JSON.parse(r.text).candidates||[{}])[0].content;
             text=((parts&&parts.parts)||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();ok=true;
+            if(/\[unclear\]/i.test(text)){low=true;text=text.replace(/\s*\[unclear\]\s*/gi,' … ').trim()}
+            if(novaStt.HALLU.test(text)&&ms<2200){text='';noSpeech=true}
           }catch(e){}
         }
-        return{text,ok};
+        return{text,ok,low,noSpeech,conf};
       };
       let finished=false,lastI=0,busyI=false;
       const interim=async()=>{
         if(busyI||finished||me.dead)return;busyI=true;lastI=Date.now();
-        try{const r=await tx(wavOf(chunks,ctx.sampleRate));if(!finished&&!me.dead&&r.text&&!/^[\s.…]*$/.test(r.text))me.oninterim&&me.oninterim(r.text)}catch(e){}
+        try{const r=await tx(wavOf(chunks,ctx.sampleRate),total);if(!finished&&!me.dead&&r.text&&!r.noSpeech&&!/^[\s.…]*$/.test(r.text))me.oninterim&&me.oninterim(r.text)}catch(e){}
         busyI=false;
       };
       const finish=async()=>{
@@ -398,13 +417,13 @@ class RecSR{
         me.onspeechend&&me.onspeechend();
         me.onwait&&me.onwait();
         if(!voiceOk(flat(chunks),ctx.sampleRate)){$('cap').textContent='That did not sound like you, so I ignored it.';me.onend&&me.onend();return}
-        const wav=wavOf(chunks,ctx.sampleRate);let{text,ok}=await tx(wav);
+        const wav=wavOf(chunks,ctx.sampleRate);let{text,ok,low,conf}=await tx(wav,total);
         if(!ok){
           recBadUntil=Date.now()+60000;
           $('cap').textContent='Silent listening did not work (check your Gemini or Groq key). Using the phone\'s own listening for now.';
         }
         if(me.dead)return;
-        if(text&&!/^[\s.…]*$/.test(text))me.onresult&&me.onresult({results:[[{transcript:text}]]});
+        if(text&&!/^[\s.…]*$/.test(text))me.onresult&&me.onresult({results:[[{transcript:text,confidence:conf,low}]]});
         me.onend&&me.onend();
       };
       m.cb=e=>{
@@ -413,14 +432,14 @@ class RecSR{
         const rms=Math.sqrt(s/d.length),dur=d.length/ctx.sampleRate*1000;
         if(window.__lvl)window.__lvl(rms);
         frames++;
-        if(frames<=6)noise=Math.min(noise,rms);   /* the quietest moment of the first ~0.5 s is the background level */
-        const thr=Math.max(0.005,Math.min(noise,0.05)*2.2);
+        noise=rms<noise?rms:noise*1.01+0.00002;   /* background level: follows the quietest moments and rises slowly, so it also works in a noisy room */
+        const thr=Math.max(0.004,Math.min(noise*2.5,0.05));
         chunks.push(new Float32Array(d));total+=dur;
-        if(rms>thr){heard+=dur;quiet=0;if(!spoke&&heard>=80){spoke=true;me.onspeechstart&&me.onspeechstart()}}
+        if(rms>thr){heard+=dur;voiced+=dur;quiet=0;if(!spoke&&heard>=80){spoke=true;me.onspeechstart&&me.onspeechstart()}}
         else{quiet+=dur;if(!spoke)heard=0}
         if(me.force)finish();
         else if(me.dictate){if(total>110000)finish();else if(spoke&&!busyI&&Date.now()-lastI>2400+total/12)interim()}
-        else if(spoke&&quiet>=1500)finish();
+        else if(spoke&&quiet>=(voiced<1500?1300:1700))finish();   /* longer pauses are allowed inside long sentences */
         else if(!spoke&&Date.now()-t0>12000)finish();
         else if(total>40000)finish();
         if(!spoke&&chunks.length>8)chunks.shift();   /* keep only a little before the speech starts */
@@ -1549,9 +1568,9 @@ function listen(m){
     rec.put=put;
   }
   rec.onresult=e=>{
-    const t=e.results[e.results.length-1][0].transcript;
+    const alt=e.results[e.results.length-1][0],t=alt.transcript;
     if(mode==='dictate'){rec.put&&rec.put(t);listen._n=0}
-    else if(mode==='live'){$('orb').style.scale=1;send(t)}
+    else if(mode==='live'){$('orb').style.scale=1;liveHear(t,alt.low)}
     else{const w=t.match(/(হেই|হে|hey|hay|ok|okay)[ ,]*(nova|নোভা)[ ,।.!?]*/i);if(w){openLive();const rest=t.slice(w.index+w[0].length).trim();if(rest.length>1)setTimeout(()=>send(rest),1300)}}
   };
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
@@ -1570,6 +1589,20 @@ function listen(m){
   rec.start();
   if(m==='dictate'){$('mic').classList.add('on');recBarShow(true,rec)}
   if(m==='live')$('status').textContent='Listening…';
+}
+/* Live voice: check the sentence is complete and clear before it goes to the AI */
+let liveFrag='',liveFragT=null,liveLow=0;
+function liveHear(t,low){
+  clearTimeout(liveFragT);
+  if(low&&liveLow<2){liveLow++;liveFrag='';$('cap').textContent='I am not sure I heard that right: "'+t+'"';say('Sorry, I did not catch that clearly. Could you say it again?');return}
+  liveLow=0;
+  const full=(liveFrag?liveFrag+' ':'')+t;
+  if(novaStt.incomplete(t)&&full.split(' ').length<60){
+    liveFrag=full;$('cap').textContent=full+' …';
+    liveFragT=setTimeout(()=>{const x=liveFrag;liveFrag='';if(x)send(x)},5500);   /* nothing more came: send what was said */
+    return;
+  }
+  liveFrag='';send(full);
 }
 function resume(){
   if(rec||synth?.speaking||busy&&mode==='live')return;
@@ -1854,6 +1887,8 @@ window.__novaWake=cmd=>{
   if(cmd.length>1)setTimeout(()=>send(cmd),1300);
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
+$('sttlang').value=getPref('sttlang','auto');$('sttlang').onchange=()=>setPref('sttlang',$('sttlang').value);
+$('vocab').value=getPref('vocab','');$('vocab').oninput=()=>setPref('vocab',$('vocab').value);
 $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
 try{$('websearch').checked=localStorage.getItem('websearch')!=='0'}catch(e){}
 function offlinePaint(){
