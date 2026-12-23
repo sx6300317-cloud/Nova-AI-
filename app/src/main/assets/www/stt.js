@@ -24,11 +24,11 @@
     if(n)lp/=n;
     const conf=n?Math.max(0,Math.min(1,Math.exp(lp))):1;
     const silent=!text||(n&&ns>0.6&&lp<-0.8)||(HALLU.test(text)&&(speechMs<2200||ns>0.3));
-    const low=!silent&&n>0&&(lp<-1.0||cr>2.4||(ns>0.5&&lp<-0.6));
+    const low=!silent&&n>0&&(lp<-1.3||cr>2.4||(ns>0.5&&lp<-0.8));
     return{text,lang:String(resp.language||'').toLowerCase(),noSpeech:!!silent,low,conf};
   }
   /* A sentence that stops on a joining word was probably cut off: wait for the rest. */
-  const INCOMPLETE=/(?:\b(?:and|but|or|so|because|if|then|to|of|the|a|an|with|for|about|in|on|at|my|your|that|which|when|while|is|are|was|how|what|who|where|why|please|from|into)|(?:আর|এবং|কিন্তু|যে|তাহলে|আমার|তোমার|জন্য|সাথে|যদি|কি|কী|কেন|কোথায়|কীভাবে|থেকে|এবং))[\s,.…]*$|[,،:;-]\s*$/i;
+  const INCOMPLETE=/(?:\b(?:and|but|or|so|because|if|then|to|of|the|a|an|with|for|about|my|your|that|which|when|while|is|are|was|from|into)|(?:আর|এবং|কিন্তু|যে|তাহলে|আমার|তোমার|জন্য|সাথে|যদি|থেকে|এবং))[\s,.…]*$|[,،:;-]\s*$/i;
   const incomplete=t=>INCOMPLETE.test(String(t||'').trim());
   /* Spelling hints for the recogniser: app names, the user's own words and the end of the conversation. Never changes what was said. */
   function vocab(user,recent){

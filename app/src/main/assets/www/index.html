@@ -1616,12 +1616,12 @@ function listen(m){
 let liveFrag='',liveFragT=null,liveLow=0;
 function liveHear(t,low){
   clearTimeout(liveFragT);
-  if(low&&liveLow<2){liveLow++;liveFrag='';$('cap').textContent='I am not sure I heard that right: "'+t+'"';say('Sorry, I did not catch that clearly. Could you say it again?');return}
+  if(low&&liveLow<1){liveLow++;liveFrag='';$('cap').textContent='I am not sure I heard that right: "'+t+'"';say('Sorry, I did not catch that clearly. Could you say it again?');return}
   liveLow=0;
   const full=(liveFrag?liveFrag+' ':'')+t;
   if(novaStt.incomplete(t)&&full.split(' ').length<60){
     liveFrag=full;$('cap').textContent=full+' …';
-    liveFragT=setTimeout(()=>{const x=liveFrag;liveFrag='';if(x)send(x)},5500);   /* nothing more came: send what was said */
+    liveFragT=setTimeout(()=>{const x=liveFrag;liveFrag='';if(x)send(x)},3000);   /* nothing more came: send what was said */
     return;
   }
   liveFrag='';send(full);
