@@ -1,0 +1,14 @@
+process.env.ALLOW_PRIVATE='1';process.env.RATE_LIMIT='6';
+const http=require('http');const srv=require('../server/server.js');
+const page=http.createServer((q,r)=>{if(q.url==='/robots.txt'){r.end('User-agent: *\nDisallow: /secret');return}r.setHeader('content-type','text/html');r.end('<title>Hi</title><script>x()</script><p>Hello world</p>')}).listen(0);
+const call=(port,m,p,b)=>new Promise(ok=>{const r=http.request({port,method:m,path:p,headers:{'content-type':'application/json'}},s=>{let d='';s.on('data',c=>d+=c);s.on('end',()=>ok([s.statusCode,JSON.parse(d)]))});r.end(b?JSON.stringify(b):undefined)});
+srv.listen(0,async()=>{const P=srv.address().port,W=page.address().port;let bad=0;const t=(n,c)=>{console.log(c?'ok  ':'FAIL',n);if(!c)bad++};
+  t('health',(await call(P,'GET','/health'))[1].ok);
+  t('short query 400',(await call(P,'POST','/web/search',{q:'a'}))[0]===400);
+  t('no key 503',(await call(P,'POST','/image/search',{q:'red car'}))[0]===503);
+  t('photo refused',(await call(P,'POST','/image/search',{imageBase64:'xx'}))[0]===501);
+  const c=await call(P,'POST','/web/content',{url:'http://127.0.0.1:'+W+'/x'});if(c[0]!==200)console.log(c);t('content text',c[0]===200&&c[1].text==='Hello world'&&c[1].title==='Hi');
+  t('robots blocked',(await call(P,'POST','/web/content',{url:'http://127.0.0.1:'+W+'/secret'}))[0]===403);
+  t('404',(await call(P,'POST','/nope',{}))[0]===404);
+  t('rate limit',(await call(P,'POST','/web/search',{q:'zz'}))[0]===429);
+  srv.close();page.close();process.exit(bad?1:0)});

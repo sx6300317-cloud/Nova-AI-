@@ -193,6 +193,24 @@ public class NovaBridge {
             String q = req.optString("q", "").trim();
             if (q.isEmpty() || q.length() > 300) { deliver(id, 400, "{}"); return; }
             String kind = req.optString("kind", "web");
+            if ("images".equals(kind)) {
+                try {
+                    String hb = httpGet("https://www.bing.com/images/search?setlang=en&adlt=moderate&q=" + java.net.URLEncoder.encode(q, "UTF-8"), 3000000, true);
+                    java.util.regex.Matcher im = java.util.regex.Pattern.compile("class=\"iusc\"[^>]*?\\sm=\"([^\"]+)\"").matcher(hb);
+                    while (im.find() && out.length() < 12) {
+                        try {
+                            JSONObject o = new JSONObject(im.group(1).replace("&quot;", "\"").replace("&amp;", "&"));
+                            String turl = o.optString("turl"), purl = o.optString("purl");
+                            if (!turl.startsWith("http") || !purl.startsWith("http")) continue;
+                            String host = "";
+                            try { host = new java.net.URI(purl).getHost(); } catch (Exception ignored) { }
+                            out.put(new JSONObject().put("t", clean(o.optString("t"))).put("s", host == null ? "" : host.replaceFirst("^www\\.", "")).put("u", purl).put("img", turl));
+                        } catch (Exception ignored) { }
+                    }
+                } catch (Exception ignored) { }
+                deliver(id, 200, new JSONObject().put("results", out).toString());
+                return;
+            }
             if ("youtube".equals(kind)) {
                 try { out = youtube(q, req.optBoolean("latest", false)); } catch (Exception ignored) { }
                 if (out.length() > 0) { deliver(id, 200, new JSONObject().put("results", out).toString()); return; }
@@ -1169,6 +1187,13 @@ public class NovaBridge {
                     String url = siteFor(low);
                     if (url != null) { i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)); break; }
                     return "ERR:notfound";
+                }
+                case "tab": {
+                    String u = arg.matches("(?i)^https?://.*") ? arg : "https://" + arg;
+                    if (!u.matches("(?i)^https?://[^\\s]+$")) return "ERR";
+                    i = new androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().intent;
+                    i.setData(android.net.Uri.parse(u));
+                    break;
                 }
                 case "web": {
                     String u = arg.matches("(?i)^https?://.*") ? arg : "https://" + arg;

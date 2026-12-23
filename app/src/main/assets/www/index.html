@@ -1393,6 +1393,42 @@ async function platformAnswer(pq,chat){
     a.onclick=e=>{e.preventDefault();try{NovaNative.launch('web',x.u)}catch(_){window.open(x.u,'_blank')}};box.append(a)});
   const bar=last.querySelector('.acts');bar?bar.before(box):last.append(box);
 }
+const IMGQ=/(?:find|show|search|get|give|look\s*for|dekhao|khuj\w*)\b.*\b(?:pictures?|photos?|images?|pics?)\b|\b(?:pictures?|photos?|images?|pics?)\b.*\b(?:of|about|like|similar)\b|similar\s+(?:images?|pictures?|photos?)|ছবি.*(?:খুঁজ|খোঁজ|দেখাও|দাও|সার্চ)|(?:খুঁজ|খোঁজ|সার্চ).*ছবি|আরও ছবি|এরকম ছবি/i;
+const THIS=/\b(this|it|that|these|same|similar|like (?:this|it))\b|এটা|এটি|এর|এই|এরকম|এমন/i;
+function imageQuery(q,hasImg){
+  const s=q.trim();if(!IMGQ.test(s))return null;
+  const topic=s.replace(/['’]s\b/g,'').replace(/[?!।.,"]/g,' ').split(/\s+/).filter(w=>w&&!FILL.has(w.toLowerCase())&&!/^(pictures?|photos?|images?|pics?|more|related|similar|ছবি|ছবিগুলো|আরও|এরকম|dekhao|dao|find|show|get|give|search|of|for|about)$/i.test(w)&&!THIS.test(w)).join(' ').trim();
+  if(topic.length>=2&&!(hasImg&&THIS.test(s)))return{q:topic,fromPhoto:false};
+  return hasImg?{q:'',fromPhoto:true}:(topic.length>=2?{q:topic,fromPhoto:false}:null);
+}
+async function imageAnswer(iq,chat,img){
+  const th=thinkBubble();let topic=iq.q,how='';
+  try{
+    if(iq.fromPhoto){
+      $('status').textContent='Looking at your photo…';
+      let d='';try{d=await ask([{role:'user',text:'Look at the picture and name its main subject as a short image-search query of 2 to 8 English words (include brand, model or place only if you can clearly read or recognise it). Output only the query, nothing else.'}],img)}catch(e){}
+      topic=String(d||'').replace(/\[[a-z]+\]/gi,'').replace(/["'`\n]+/g,' ').replace(/^(query|search)\s*:/i,'').trim().slice(0,100);
+      how=' I described your photo as "'+topic+'" and searched for that. This is a text search from what I saw, not an exact match of the same picture.';
+    }
+    if(topic.length<2){th.remove();reply('[sad] I could not tell what is in the photo well enough to search for it. Tell me what to search for, for example "find pictures of a red sports car".',null,chat);return}
+    if(!online()){th.remove();reply('[sad] There is no internet right now, so I cannot search for pictures. Your photo and our chat are saved. Try again when you are online.',null,chat);return}
+    $('status').textContent='Searching pictures online…';
+    let r=null;try{r=await Promise.race([native('websearch','',{q:topic,kind:'images'}),new Promise(ok=>setTimeout(()=>ok(null),20000))])}catch(e){}
+    th.remove();
+    let d={};try{d=r&&r.status===200?JSON.parse(r.text):{}}catch(e){}
+    const list=(d.results||[]).slice(0,12);
+    if(!list.length){reply('[sad] I could not get picture results for "'+topic+'". The internet may have dropped or the search service blocked me. Your photo and chat are safe, so you can try again.',null,chat);return}
+    reply('[happy] Here are pictures related to "'+topic+'".'+how+' Tap one to open its page.',null,chat);
+    const last=$('chat').lastElementChild,box=document.createElement('div');box.className='gal';
+    box.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px';
+    list.forEach(x=>{const a=document.createElement('a');a.href=x.u;a.rel='noopener';a.style.cssText='display:flex;flex-direction:column;gap:4px;text-decoration:none;color:inherit;font-size:12px';
+      a.innerHTML='<img alt="" loading="lazy" style="width:100%;height:110px;object-fit:cover;border-radius:10px;background:rgba(127,127,127,.2)"><b style="font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden"></b><i style="opacity:.6;font-style:normal"></i>';
+      const im=a.querySelector('img');im.src=x.img;im.onerror=()=>{a.remove()};
+      a.querySelector('b').textContent=x.t||topic;a.querySelector('i').textContent=x.s;
+      a.onclick=e=>{e.preventDefault();try{NovaNative.launch('tab',x.u)}catch(_){window.open(x.u,'_blank')}};box.append(a)});
+    const bar=last.querySelector('.acts');bar?bar.before(box):last.append(box);
+  }catch(e){try{th.remove()}catch(_){}reply('[sad] Picture search failed. Your photo and chat are safe, try again.',null,chat)}
+}
 async function webAnswer(q,chat){
   const th=thinkBubble();$('status').textContent='Searching the web…';
   let r=null;try{r=await Promise.race([native('websearch','',{q}),new Promise(ok=>setTimeout(()=>ok(null),12000))])}catch(e){}
@@ -1404,7 +1440,7 @@ async function webAnswer(q,chat){
   const last=$('chat').lastElementChild,box=document.createElement('div');box.className='rl';
   const card=(title,url,snip)=>{const a=document.createElement('a');a.href=url;a.rel='noopener';let host='';try{host=new URL(url).hostname.replace(/^www\./,'')}catch(e){}
     a.innerHTML='<b></b>'+(snip?'<span></span>':'')+'<i></i>';a.querySelector('b').textContent=title;if(snip)a.querySelector('span').textContent=snip;a.querySelector('i').textContent=host;
-    a.onclick=e=>{e.preventDefault();try{NovaNative.launch('web',url)}catch(_){window.open(url,'_blank')}};box.append(a)};
+    a.onclick=e=>{e.preventDefault();try{NovaNative.launch('tab',url)}catch(_){window.open(url,'_blank')}};box.append(a)};
   if(w)card(w.t+' · Wikipedia',w.u,'');
   list.slice(0,5).forEach(x=>card(x.t,x.u,x.s));
   const bar=last.querySelector('.acts');bar?bar.before(box):last.append(box);
@@ -1443,12 +1479,15 @@ async function send(q){
     }
     note=await describe(list);img=ph||frame();
   }catch(e){}
+  if(!img){for(let k=chat.length-1;k>=0&&k>=chat.length-8;k--){if(chat[k].img){img=chat[k].img;break}}}   /* follow-up questions keep using the latest photo */
   if(!chat.length)$('chat').innerHTML='';
   const others=list.filter(f=>f!==pic||!ph);
   chat.push({role:'user',text:q,img:ph,files:others,note,media});
   attach(add('user',q,ph),others);
   problems.forEach(t=>add('assistant',t));
   if(problems.length&&!q&&!ph&&!media.length){done();return}
+  const iq=imageQuery(q,!!img);
+  if(iq&&!media.length&&window.NovaNative&&NovaNative.call&&(online()||iq.fromPhoto||iq.q)){chain=chain.then(()=>imageAnswer(iq,chat,img)).then(done,done);return}
   const pq=platformQuery(q);
   if(pq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>platformAnswer(pq,chat)).then(done,done);return}
   const wq=webQuery(q);
