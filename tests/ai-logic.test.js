@@ -24,7 +24,7 @@ function run(handler, opts = {}) {
   ctx.window.NovaNative = {
     connectorList: () => JSON.stringify(opts.connected || []),
     compatInfo: () => JSON.stringify(opts.compat || {}),
-    builtinList: () => JSON.stringify(opts.builtin || []),
+    builtinList: () => JSON.stringify(opts.builtin || (opts.connected ? [] : ['gemini', 'groq'])),
     call(id, provider, model, body) {
       const b = JSON.parse(body); calls.push({ provider, model, b });
       const [status, payload] = handler(provider, b, model);
@@ -58,7 +58,7 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
 
   // image -> Gemini first with inlineData; history roles mapped to model
   const img = 'data:image/jpeg;base64,QUJD';
-  t = run(p => p === 'gemini' ? gemOK('[curious] a picture') : [500, {}]);
+  t = run(p => p === 'gemini' ? gemOK('[curious] a picture') : [500, {}], { builtin: ['gemini', 'groq'] });
   out = await t.ask([{ role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }, { role: 'user', text: 'what is this' }], img);
   assert.strictEqual(out, '[curious] a picture');
   assert.strictEqual(t.calls[0].provider, 'gemini');
@@ -67,8 +67,13 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   assert.strictEqual(last.parts[0].inlineData.data, 'QUJD');
   assert.strictEqual(t.calls[0].b.contents[1].role, 'model');
 
+  // picture with no key and no offline vision model: no API-key error, no network call, a clear 'no-vision' signal
+  t = run(() => [401, {}], { builtin: [], connected: [] });
+  let nv = null; try { await t.ask([{ role: 'user', text: 'solve 5' }], img); } catch (e) { nv = e; }
+  assert.ok(nv && nv.noVision && t.calls.length === 0);
+
   // image, Gemini fails -> Groq vision with image_url
-  t = run(p => p === 'gemini' ? [503, {}] : groqOK('[wink] ok'));
+  t = run(p => p === 'gemini' ? [503, {}] : groqOK('[wink] ok'), { builtin: ['gemini', 'groq'] });
   out = await t.ask([{ role: 'user', text: 'x' }], img);
   assert.strictEqual(out, '[wink] ok');
   assert.strictEqual(t.calls[1].b.messages.at(-1).content[1].image_url.url, img);
@@ -145,7 +150,7 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
 
 
   // ---- Gemini retires models: a 404 moves on to the next model and the one that works is used
-  t = run((p, b, model) => p === 'gemini' ? (model === 'gemini-3.5-flash-lite' ? [404, { error: { message: 'model not found' } }] : gemOK('[happy] second model')) : [500, {}]);
+  t = run((p, b, model) => p === 'gemini' ? (model === 'gemini-3.5-flash-lite' ? [404, { error: { message: 'model not found' } }] : gemOK('[happy] second model')) : [500, {}], { builtin: ['gemini'] });
   out = await t.ask([{ role: 'user', text: 'x' }], 'data:image/jpeg;base64,QUJD');
   assert.strictEqual(out, '[happy] second model');
   assert.deepStrictEqual(t.calls.filter(c => c.provider === 'gemini').map(c => c.model), ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);

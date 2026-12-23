@@ -1004,7 +1004,7 @@ async function viaOffline(messages,img){
   if(offlineVision()){
     const hist=messages.slice(-6).map(x=>(x.role==='assistant'?'Nova: ':'User: ')+String(x.content).slice(0,1500)).join('\n');
     const last=String((messages[messages.length-1]||{}).content||'');
-    const r=await native('offline','',{prompt:messages.length>1?hist+'\nNova:':last,system:"You are Nova, a warm, human-like assistant created by Sifat; if asked who made you, say Sifat. Answer correctly and clearly in the user's language. When a picture is attached, look at it carefully and describe or answer about what you really see.",image:img||''});
+    const r=await native('offline','',{prompt:messages.length>1?hist+'\nNova:':last,system:"You are Nova, a warm, human-like assistant created by Sifat; if asked who made you, say Sifat. Answer correctly and clearly in the user's language. When a picture is attached, look at it carefully and only describe or answer what you really see. If it contains a question, exercise or text: first write down what you read (keep the question numbers; Bengali stays Bengali), then solve it step by step with short clear steps, and finish with a line starting with Final answer. Work out maths carefully (algebra, geometry, fractions, equations, graphs, tables, science). Use the earlier messages and the same picture for follow-ups such as explain step 2 or solve question 6. If the picture is blurry, cut off, or a symbol, digit or word is not clear, say exactly which part is unclear and ask the user to retake or retype it; never guess it.",image:img||''});
     if(r.status!==200)throw fail('offline',r);
     let o='';try{o=String(JSON.parse(r.text).text||'')}catch(e){}
     return o.replace(/<end_of_turn>|<eos>/g,'').replace(/^Nova:\s*/,'').trim();
@@ -1046,6 +1046,7 @@ async function ask(history,img){
   const fresh=/\b(today|now|latest|news|price|weather|score|stock|rate|who won|current|this week|tonight|search|look up|online|web|live|results?|who is|release[sd]?|2026)\b|আজ|এখন|খবর|দাম|আবহাওয়া|সর্বশেষ|রেট|সার্চ|খুঁজে|ওয়েব|লাইভ|ফলাফল|কে ছিল|কত টাকা/i.test(messages[messages.length-1].content);
   if(fresh&&searchOn()&&(connected.includes('gemini')||builtin.includes('gemini'))){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
   if(media.length){const i=order.findIndex(x=>x[0]==='gemini');if(i>0)order.unshift(order.splice(i,1)[0])}
+  if(img&&!offlineVision()&&!cloudSeesPictures()){const e=Error('no-vision');e.noVision=true;throw e}
   if(!online()&&!offlineReady()){const e=Error('offline');e.offline=true;throw e}
   let webSrc='';
   if(fresh&&searchOn()&&online()&&!img&&!media.length&&window.NovaNative){
@@ -1059,7 +1060,9 @@ async function ask(history,img){
       }
     }catch(e){}
   }
-  if(offlineReady()){if(online())order.push(['offline',viaOffline]);else order.splice(0,order.length,['offline',viaOffline])}
+  if(img&&offlineVision()){order.splice(0,order.length,['offline',viaOffline])}   /* pictures are read by the phone's own AI: no key, no upload, no silent online fallback */
+  else if(img&&offlineReady()&&!online()){const e=Error('no-vision');e.noVision=true;throw e}   /* the offline text model cannot see pictures */
+  else if(offlineReady()&&!(img&&!offlineVision())){if(online())order.push(['offline',viaOffline]);else order.splice(0,order.length,['offline',viaOffline])}
   const fails=[];
   {
     const bad=hot();   /* AIs that just failed go to the back of the line */
@@ -1112,7 +1115,21 @@ function why(f){
   if(f.status>=500)return 'server busy';
   return 'error '+f.status;
 }
+const cloudSeesPictures=()=>(typeof connected!=='undefined'&&connected.length>0&&online())||(typeof builtin!=='undefined'&&builtin.length>0&&online());
+/* A photo arrived and nothing can read it yet: offer the free offline vision model instead of asking for an API key */
+let visionPending=null,visionNote=null;
+function visionMissing(chat,img){
+  visionPending={chat,img};
+  reply('[happy] To read this photo with no key and no internet I use a free AI that lives on your phone (Gemma 4 E2B, about 2.6 GB, one-time download over Wi-Fi). Tap the button, and I will answer as soon as it is installed. After that it works in airplane mode.',null,chat);
+  const last=$('chat').lastElementChild,box=document.createElement('div');box.className='vm';box.style.cssText='margin-top:10px;display:flex;flex-direction:column;gap:8px';
+  const b=document.createElement('button');b.type='button';b.textContent='⬇ Download the offline vision AI (2.6 GB)';
+  const st=document.createElement('div');st.className='hint';st.style.fontSize='13px';
+  b.onclick=()=>{if(!online()){st.textContent='You need the internet once for the download. Connect and tap again.';return}b.disabled=true;st.textContent='Starting the download…';try{$('offModel').value='vision'}catch(_){}try{NovaNative.offlineDownload(OFF_URLS.vision)}catch(e){st.textContent='The download could not start.'}};
+  box.append(b,st);visionNote=st;
+  const bar=last.querySelector('.acts');bar?bar.before(box):last.append(box);
+}
 function explain(e){
+  if(e&&e.noVision)return '[sad] I need the offline vision AI to look at photos. Open Settings, Offline AI, choose “Sees photos: Gemma 4 E2B”, and download it once.';
   if(e&&e.offline)return '[sad] No internet right now. I can still open apps, set alarms and timers, call, calculate and tell the time. Say for example: open YouTube, or 25 times 4.';
   if(e.message==='no-native')return '[shocked] AI replies work inside the Nova Android app. Time, timer, call and YouTube commands still work here.';
   const f=e.fails||[];
@@ -1523,8 +1540,13 @@ async function send(q){
     const t=++turn;$('status').textContent='Thinking…';const th=thinkBubble();
     /* Only a failed AI call is shown as an error. A problem while showing or speaking the answer must never add a fake error bubble. */
     let a;
-    try{a=await ask(chat,img)}catch(e){a=explain(e)}
+    let nv=false;
+    try{a=await ask(chat,img)}catch(e){
+      if(e&&e.noVision&&img&&online()){nv=true}
+      else if(img&&offlineVision()&&e&&e.fails){a='[sad] The offline AI could not process this picture ('+((e.fails[0]&&e.fails[0].detail)||'it may be too large or the phone ran out of memory')+'). Try a smaller or cropped photo, or close other apps and try again. Your photo and our chat are still here.'}
+      else a=explain(e)}
     th.remove();
+    if(nv){if(t===turn)visionMissing(chat,img);return}
     if(t===turn)try{reply(a,null,chat)}catch(e){try{console.error(e);$('status').textContent='';resume()}catch(_){}}
   }).then(done,done);
 }
@@ -1706,7 +1728,7 @@ function shrink(f){return new Promise(done=>{
   setTimeout(()=>end(null),20000);
   const load=(url,revoke,next)=>{
     const i=new Image();
-    i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,1000/Math.max(i.width,i.height));c.width=Math.max(1,i.width*k);c.height=Math.max(1,i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);if(revoke)URL.revokeObjectURL(url);end(c.toDataURL('image/jpeg',.8))};
+    i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,1400/Math.max(i.width,i.height));c.width=Math.max(1,i.width*k);c.height=Math.max(1,i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);if(revoke)URL.revokeObjectURL(url);end(c.toDataURL('image/jpeg',.85))};
     i.onerror=()=>{if(revoke)URL.revokeObjectURL(url);next()};
     i.src=url;
   };
@@ -1897,6 +1919,7 @@ function offlinePaint(){
   $('offDel').hidden=!offlineInfo.ready;
 }
 window.__novaOffline=(type,data)=>{
+  if(visionNote){if(type==='progress'){const [pc2,mb2]=String(data).split('|');visionNote.textContent=(+pc2>=0?pc2+'% ':'')+'('+mb2+' MB) downloading…'}else if(type==='error')visionNote.textContent='⚠ '+data;else if(type==='ready'){visionNote.textContent='✓ Installed. Reading your photo now…';const vp=visionPending;visionPending=null;visionNote=null;if(vp)setTimeout(async()=>{offlinePaint();const th=thinkBubble();let a;try{a=await ask(vp.chat,vp.img)}catch(e){a=explain(e)}th.remove();reply(a,null,vp.chat)},400)}}
   if(type==='progress'){const [pc,mb]=String(data).split('|');$('offBar').hidden=false;if(+pc>=0){$('offProg').value=+pc;$('offPct').textContent=pc+'% ('+mb+' MB)'}else{$('offProg').removeAttribute('value');$('offPct').textContent=mb+' MB copied'}}
   else{$('offBar').hidden=true;if(type==='error')$('offStat').textContent='⚠ '+data;else{offlinePaint();if(type==='ready')$('offStat').textContent='✓ Offline AI is ready. '+$('offStat').textContent}}
 };

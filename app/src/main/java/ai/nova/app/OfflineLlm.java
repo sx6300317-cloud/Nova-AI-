@@ -91,6 +91,7 @@ final class OfflineLlm {
                     if (!urlIn.matches("(?i)^https://[^\\s]+$")) { js("error", "The link must start with https://"); return; }
                     long have = part.isFile() ? part.length() : 0;
                     String cur = urlIn;
+                    String wantSha = null;   // Hugging Face sends the file's SHA-256 in x-linked-etag
                     HttpURLConnection c = null;
                     for (int hop = 0; hop < 6; hop++) {
                         c = (HttpURLConnection) new URL(cur).openConnection();
@@ -100,6 +101,8 @@ final class OfflineLlm {
                         c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
                         if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
                         int code = c.getResponseCode();
+                        String le = c.getHeaderField("x-linked-etag");
+                        if (le != null && le.replace("\"", "").matches("[0-9a-fA-F]{64}")) wantSha = le.replace("\"", "").toLowerCase(java.util.Locale.ROOT);
                         if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
                             cur = new URL(new URL(cur), c.getHeaderField("Location")).toString();
                             if (!cur.startsWith("https://")) { js("error", "The link redirected to an unsafe address."); return; }
@@ -135,6 +138,19 @@ final class OfflineLlm {
                         in.close();
                     }
                     if (part.length() < 1000000) { js("error", "The file is too small to be a model."); part.delete(); return; }
+                    if (total > 0 && part.length() != total) { js("error", "The download is incomplete (" + (part.length() / 1048576) + " of " + (total / 1048576) + " MB). Tap download again to continue."); return; }
+                    if (wantSha != null) {
+                        js("progress", "-1|" + (part.length() / 1048576));   // verifying
+                        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                        try (InputStream fin = new java.io.FileInputStream(part)) {
+                            byte[] b2 = new byte[1 << 20];
+                            int r2;
+                            while ((r2 = fin.read(b2)) > 0) md.update(b2, 0, r2);
+                        }
+                        StringBuilder hex = new StringBuilder();
+                        for (byte x : md.digest()) hex.append(String.format("%02x", x));
+                        if (!hex.toString().equals(wantSha)) { part.delete(); js("error", "The model file is damaged (checksum mismatch). I deleted it, please download again."); return; }
+                    }
                     closeEngine();
                     String nm = urlIn.substring(urlIn.lastIndexOf('/') + 1);
                     int q = nm.indexOf('?');
