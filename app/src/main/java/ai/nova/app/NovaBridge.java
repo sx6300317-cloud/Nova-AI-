@@ -1155,6 +1155,10 @@ public class NovaBridge {
         });
     }
 
+    /** False while the app is behind another app (the floating bubble is showing). */
+    @JavascriptInterface
+    public boolean appVisible() { return LiveService.appVisible; }
+
     @JavascriptInterface
     public String pollLive() {
         String a = LiveService.actions.poll();
@@ -1325,7 +1329,7 @@ public class NovaBridge {
             }
             if (i == null) return "ERR";
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            act.startActivity(i);
+            act.getApplicationContext().startActivity(i);   // also works while Nova is behind another app (live chat bubble)
             return "OK:" + done;
         } catch (android.content.ActivityNotFoundException e) {
             return "ERR:notfound";

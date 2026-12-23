@@ -324,7 +324,9 @@ let recBadUntil=0;
 const hasGemini=()=>connected.includes('gemini')||builtin.includes('gemini');
 const hasGroq=()=>connected.includes('groq')||builtin.includes('groq');
 const canRec=()=>!!(window.NovaNative&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&(window.AudioContext||window.webkitAudioContext));
-const pickSR=m=>(window.NovaNative&&m!=='wake'&&online()&&canRec()&&(hasGemini()||hasGroq())&&Date.now()>recBadUntil)?RecSR:SR;
+const appHidden=()=>{try{return !!(window.NovaNative&&NovaNative.appVisible&&!NovaNative.appVisible())}catch(e){return false}};
+/* While Nova is behind another app the page cannot use the microphone itself, so live chat uses the phone's own recogniser then */
+const pickSR=m=>(window.NovaNative&&m!=='wake'&&!(m==='live'&&appHidden())&&online()&&canRec()&&(hasGemini()||hasGroq())&&Date.now()>recBadUntil)?RecSR:SR;
 function wavOf(chunks,rate){
   let n=0;chunks.forEach(c=>n+=c.length);
   const all=new Float32Array(n);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length});
@@ -1673,7 +1675,7 @@ function openLive(){$('live').hidden=false;muted=false;$('mute').classList.remov
     if(window.NovaNative&&NovaNative.liveStart){
       NovaNative.liveStart();liveSync();
       try{const fi=localStorage.getItem('faceImg');if(fi&&NovaNative.liveFace)NovaNative.liveFace(fi)}catch(e){}
-      clearInterval(livePoll);livePoll=setInterval(()=>{try{const a=NovaNative.pollLive();if(a)window.__novaLive(a)}catch(e){}},500);
+      clearInterval(livePoll);let wasHid=appHidden();livePoll=setInterval(()=>{try{const a=NovaNative.pollLive();if(a)window.__novaLive(a);const h=appHidden();if(h!==wasHid){wasHid=h;if(!$('live').hidden&&!muted&&!busy&&!(synth&&synth.speaking)){stopRec();listen('live')}}}catch(e){}},500);
     }
   }catch(e){}
   if(window.NovaNative&&!(hasGemini()||hasGroq()))$('cap').textContent='For silent listening (no beep) add a free Gemini or Groq key in Settings, Connectors.';
