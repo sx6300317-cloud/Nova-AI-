@@ -60,6 +60,11 @@
             android:exported="false"
             android:foregroundServiceType="microphone|mediaProjection" />
 
+        <service
+            android:name=".WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

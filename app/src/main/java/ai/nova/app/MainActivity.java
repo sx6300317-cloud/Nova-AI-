@@ -109,7 +109,26 @@ public class MainActivity extends Activity {
         handleIntent(intent);
     }
 
+    private String pendingWake = null;
+
+    /** Called by the page once it is ready, so a "Hey Nova" that started the app is never lost. */
+    void pageReady() {
+        if (pendingWake != null) { String w = pendingWake; pendingWake = null; deliverWake(w); }
+    }
+
+    private void deliverWake(String cmd) {
+        try {
+            web.evaluateJavascript("window.__novaWake&&window.__novaWake(" + org.json.JSONObject.quote(cmd) + ")", null);
+        } catch (Exception ignored) { }
+    }
+
     private void handleIntent(Intent i) {
+        if (i != null && i.getBooleanExtra("nova_wake", false)) {
+            String cmd = i.getStringExtra("nova_wake_cmd");
+            i.removeExtra("nova_wake");
+            if (web != null && web.getProgress() == 100 && bridge != null) deliverWake(cmd == null ? "" : cmd);
+            else pendingWake = cmd == null ? "" : cmd;
+        }
         if (i != null && i.getBooleanExtra("nova_screen", false)) {
             i.removeExtra("nova_screen");
             screenFromBubble = true;
@@ -377,12 +396,14 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         LiveService.setVisible(true);
+        WakeService.setAppForeground(true);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
         LiveService.setVisible(false);
+        WakeService.setAppForeground(false);
         if (bridge != null) bridge.stopStt(true); // release the microphone when the app is hidden
     }
 

@@ -220,6 +220,14 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <div class="foot"><button id="gear" aria-label="Settings">⚙️</button><button id="new" class="go">✎ Chat</button></div>
 </section>
 
+<section id="vsheet" class="sheet" hidden>
+<div class="top"><h1>Voice setup</h1><button class="ic" id="vclose" aria-label="Close">✕</button></div>
+<p class="hint" id="vintro">Nova will learn how your voice sounds. Say each sentence clearly in a quiet place, in your normal voice. It takes about a minute. Your voice sample stays on this phone.</p>
+<div id="vphrase" style="font-size:24px;font-weight:600;text-align:center;margin:18px 0;min-height:64px"></div>
+<div style="height:10px;border-radius:6px;background:rgba(127,127,127,.25);overflow:hidden"><div id="vlevel" style="height:100%;width:0;background:#6467f2;transition:width .08s"></div></div>
+<p class="hint" id="vmsg" style="text-align:center"></p>
+<div class="faceRow"><button id="vgo" type="button">Start</button><button id="vreset" type="button">Delete my voice</button></div>
+</section>
 <section id="prefs" class="sheet" hidden>
 <h1 style="flex:0">Settings</h1>
 <label>Language<select id="lang"><option value="en-US">English</option><option value="bn-BD">Bengali</option></select></label>
@@ -232,7 +240,10 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <button id="voiceTest" type="button">🔊 Test voice</button>
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
-<label><input type="checkbox" id="wake"> Start live mode when I say “Hey Nova” (while this page is open)</label>
+<label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
+<button id="vsetup" type="button">🎙 Voice setup</button>
+<label><input type="checkbox" id="vlock"> Only answer my voice (uses the voice saved in Voice setup)</label>
+<small id="vstat"></small>
 <h2 class="sec">Offline AI (works with no internet)</h2>
 <p id="offStat" class="hint">Checking…</p>
 <div id="offBar" hidden><progress id="offProg" max="100" value="0" style="width:100%"></progress><div id="offPct" class="hint"></div></div>
@@ -277,6 +288,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <script src="games.js"></script>
 <script src="worlddata.js"></script>
 <script src="offmap.js"></script>
+<script src="voiceid.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const WAVE='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 8v8M10 3v18M15 7v10M20 10v3" stroke-width="2.2"/></svg>',SEND='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke-width="2.2"/></svg>';
@@ -341,6 +353,7 @@ function micClose(){
   try{m.stream.getTracks().forEach(x=>x.stop())}catch(e){}
   try{m.ctx.close()}catch(e){}
 }
+function flat(chunks){let n=0;chunks.forEach(c=>n+=c.length);const o=new Float32Array(n);let k=0;chunks.forEach(c=>{o.set(c,k);k+=c.length});return o}
 class RecSR{
   constructor(){this.lang='en-US';this.continuous=false;this.dead=false}
   async start(){
@@ -384,6 +397,7 @@ class RecSR{
         if(!spoke){me.onend&&me.onend();return}
         me.onspeechend&&me.onspeechend();
         me.onwait&&me.onwait();
+        if(!voiceOk(flat(chunks),ctx.sampleRate)){$('cap').textContent='That did not sound like you, so I ignored it.';me.onend&&me.onend();return}
         const wav=wavOf(chunks,ctx.sampleRate);let{text,ok}=await tx(wav);
         if(!ok){
           recBadUntil=Date.now()+60000;
@@ -1499,7 +1513,7 @@ function listen(m){
     const t=e.results[e.results.length-1][0].transcript;
     if(mode==='dictate'){rec.put&&rec.put(t);listen._n=0}
     else if(mode==='live'){$('orb').style.scale=1;send(t)}
-    else if(/(হেই|হে|hey)\s*(nova|নোভা)/i.test(t))openLive();
+    else{const w=t.match(/(হেই|হে|hey|hay|ok|okay)[ ,]*(nova|নোভা)[ ,।.!?]*/i);if(w){openLive();const rest=t.slice(w.index+w[0].length).trim();if(rest.length>1)setTimeout(()=>send(rest),1300)}}
   };
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
   rec.onspeechend=()=>$('orb').style.scale=1;
@@ -1730,6 +1744,77 @@ $('vstyle').onchange=()=>setPref('vstyle',$('vstyle').value);
   const el=$(id),v=getPref(key,'');if(v!=='')el.value=v;
   el.onchange=()=>{setPref(key,el.value);$('voiceTest').onclick()};
 });
+/* Hey Nova wake word + voice setup */
+const VSTEPS=['Hey Nova','Hey Nova','Hey Nova','Hey Nova, open YouTube','What is the weather today','Call my friend','Play a song for me'];
+function voiceprint(){try{return JSON.parse(localStorage.getItem('voiceprint')||'null')}catch(e){return null}}
+function vstat(){const p=voiceprint();$('vstat').textContent=p?'✓ Your voice is saved ('+(p.n||'?')+' samples).':'Voice not set up yet. Tap Voice setup.';$('vlock').disabled=!p;if(!p)$('vlock').checked=false}
+async function recordOne(onLevel){
+  const m=await micOpen();const ctx=m.ctx;const chunks=[];let spoke=false,quiet=0,heard=0,noise=9,frames=0,total=0;
+  return new Promise(res=>{
+    const done=ok=>{m.cb=null;if($('live').hidden)micClose();res(ok?wavlessJoin(chunks,ctx.sampleRate):null)};
+    m.cb=e=>{
+      const d=e.inputBuffer.getChannelData(0);let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];
+      const rms=Math.sqrt(s/d.length),dur=d.length/ctx.sampleRate*1000;frames++;if(frames<=6)noise=Math.min(noise,rms);
+      onLevel(rms);const thr=Math.max(0.006,Math.min(noise,0.05)*2.5);
+      chunks.push(new Float32Array(d));total+=dur;
+      if(rms>thr){heard+=dur;quiet=0;if(heard>=150)spoke=true}else{quiet+=dur;if(!spoke)heard=0}
+      if(spoke&&quiet>=900)done(true);else if(total>9000)done(spoke);
+      if(!spoke&&chunks.length>10)chunks.shift();
+    };
+  });
+}
+function wavlessJoin(chunks,rate){let n=0;chunks.forEach(c=>n+=c.length);const o=new Float32Array(n);let k=0;chunks.forEach(c=>{o.set(c,k);k+=c.length});return{x:o,rate}}
+let vBusy=false;
+async function voiceSetup(){
+  if(vBusy)return;vBusy=true;$('vgo').disabled=true;$('vreset').hidden=true;
+  const vecs=[];let i=0,tries=0;
+  try{
+    while(i<VSTEPS.length&&$('vsheet').hidden===false){
+      $('vphrase').textContent='“'+VSTEPS[i]+'”';$('vmsg').textContent='Step '+(i+1)+' of '+VSTEPS.length+'. Listening… say it now.';
+      let r=null;
+      try{r=await recordOne(l=>{$('vlevel').style.width=Math.min(100,l*900)+'%'})}catch(e){$('vmsg').textContent='I could not open the microphone. Allow it and try again.';break}
+      $('vlevel').style.width='0';
+      const f=r&&novaVoiceId.feat(r.x,r.rate);
+      if(!f){if(++tries>3){$('vmsg').textContent='I could not hear you clearly. Find a quieter place and try again.';break}$('vmsg').textContent='Too quiet or too short. Say it again a little louder.';await new Promise(ok=>setTimeout(ok,900));continue}
+      tries=0;vecs.push(f.v);i++;$('vmsg').textContent='Got it ✓';await new Promise(ok=>setTimeout(ok,500));
+    }
+    if(vecs.length===VSTEPS.length){
+      const p=novaVoiceId.build(vecs);p.n=vecs.length;
+      try{localStorage.setItem('voiceprint',JSON.stringify(p))}catch(e){}
+      $('vphrase').textContent='All done ✓';$('vmsg').textContent='Nova now knows your voice. Turn on “Only answer my voice” in Settings if you want it to ignore other people.';
+      vstat();
+    }
+  }catch(e){$('vmsg').textContent='Something went wrong. Try again.'}
+  vBusy=false;$('vgo').disabled=false;$('vgo').textContent='Start again';$('vreset').hidden=false;
+}
+$('vsetup').onclick=()=>{stopRec();$('prefs').hidden=true;$('vsheet').hidden=false;$('vphrase').textContent='';$('vmsg').textContent='';$('vgo').textContent='Start';$('vgo').disabled=false;$('vreset').hidden=!voiceprint()};
+$('vgo').onclick=voiceSetup;
+$('vclose').onclick=()=>{$('vsheet').hidden=true;$('prefs').hidden=false;vBusy=false;vstat()};
+$('vreset').onclick=()=>{try{localStorage.removeItem('voiceprint');localStorage.setItem('vlock','0')}catch(e){}$('vlock').checked=false;vstat();$('vmsg').textContent='Your voice was deleted.'};
+try{$('vlock').checked=localStorage.getItem('vlock')==='1'}catch(e){}
+$('vlock').onchange=()=>{try{localStorage.setItem('vlock',$('vlock').checked?'1':'0')}catch(e){}};
+vstat();
+/* is this speech the saved voice? true when voice lock is off or the voice matches */
+function voiceOk(x,rate){
+  try{
+    if(localStorage.getItem('vlock')!=='1')return true;
+    const p=voiceprint();if(!p)return true;
+    const f=novaVoiceId.feat(x,rate);if(!f)return true;   /* too short to judge: let it through */
+    return novaVoiceId.score(f.v,p)>=0.2;
+  }catch(e){return true}
+}
+try{$('wake').checked=localStorage.getItem('wake')==='1'||(window.NovaNative&&NovaNative.wakeOn&&NovaNative.wakeOn())}catch(e){}
+$('wake').onchange=()=>{
+  try{localStorage.setItem('wake',$('wake').checked?'1':'0')}catch(e){}
+  try{window.NovaNative&&NovaNative.wakeSet&&NovaNative.wakeSet($('wake').checked)}catch(e){}
+  if($('wake').checked&&$('live').hidden&&!rec)listen('wake');
+};
+window.__novaWake=cmd=>{
+  cmd=String(cmd||'').trim();
+  if($('live').hidden)openLive();
+  if(cmd.length>1)setTimeout(()=>send(cmd),1300);
+};
+try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
 $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
 try{$('websearch').checked=localStorage.getItem('websearch')!=='0'}catch(e){}
 function offlinePaint(){

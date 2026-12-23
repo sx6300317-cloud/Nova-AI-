@@ -148,6 +148,7 @@ public class LiveService extends Service {
         removeBar();
         removeOrb();
         if (inst == this) inst = null;
+        WakeService.recheck();
         super.onDestroy();
     }
 

@@ -1097,6 +1097,23 @@ public class NovaBridge {
     }
 
     @JavascriptInterface
+    public void wakeSet(final boolean on) {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { WakeService.setEnabled(act, on); WakeService.recheck(); }
+        });
+    }
+
+    @JavascriptInterface
+    public boolean wakeOn() { return WakeService.enabled(act); }
+
+    @JavascriptInterface
+    public void pageReady() {
+        act.runOnUiThread(new Runnable() {
+            @Override public void run() { act.pageReady(); }
+        });
+    }
+
+    @JavascriptInterface
     public void liveStart() {
         act.runOnUiThread(new Runnable() {
             @Override public void run() {
