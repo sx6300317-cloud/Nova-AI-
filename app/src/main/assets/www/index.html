@@ -251,6 +251,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <p id="offStat" class="hint">Checking…</p>
 <div id="offBar" hidden><progress id="offProg" max="100" value="0" style="width:100%"></progress><div id="offPct" class="hint"></div></div>
 <select id="offModel" aria-label="Offline model"><option value="small">Small and quick: Qwen2.5 0.5B (547 MB)</option><option value="big" selected>Better: Qwen2.5 1.5B (1.6 GB, longer answers and bigger web pages)</option><option value="vision">Sees photos: Gemma 4 E2B (2.6 GB, slow but looks at pictures offline)</option><option value="own">My own link (below)</option></select><input id="offUrl" type="url" placeholder="Model link ending in .task (only for My own link)" style="width:100%;margin:6px 0">
+<div class="faceRow"><button id="offCheck" type="button">Check offline AI</button><button id="offTest" type="button">Test it on a picture</button></div>
+<pre id="offDiag" hidden style="white-space:pre-wrap;font-size:12px;opacity:.85"></pre>
 <div class="faceRow"><button id="offDl" type="button">Download</button><button id="offPick" type="button">Choose a file</button><button id="offDel" type="button">Delete</button></div>
 <p class="hint">A small AI that lives on this phone. It answers short questions without internet. It is much weaker than Groq or Gemini and understands English best. Use Wi-Fi to download.</p>
 <h2 class="sec">Character</h2>
@@ -1026,7 +1028,7 @@ let offlineInfo={ready:false};
 const offlineReady=()=>!!offlineInfo.ready;
 const OFF_URLS={small:'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',big:'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task',vision:'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm'};
 const offUrl=()=>{const k=$('offModel').value;return k==='own'?$('offUrl').value.trim():OFF_URLS[k]};
-const offlineVision=()=>!!offlineInfo.ready&&/\.litertlm$/i.test(offlineInfo.name||'');
+const offlineVision=()=>!!offlineInfo.ready&&(offlineInfo.vision===true||(offlineInfo.vision===undefined&&/\.litertlm$/i.test(offlineInfo.name||'')));
 async function viaOffline(messages,img){
   if(offlineVision()){
     const hist=messages.slice(-6).map(x=>(x.role==='assistant'?'Nova: ':'User: ')+String(x.content).slice(0,1500)).join('\n');
@@ -1147,7 +1149,7 @@ const cloudSeesPictures=()=>(typeof connected!=='undefined'&&connected.length>0&
 let visionPending=null,visionNote=null;
 function visionMissing(chat,img){
   visionPending={chat,img};
-  reply('[happy] To read this photo with no key and no internet I use a free AI that lives on your phone (Gemma 4 E2B, about 2.6 GB, one-time download over Wi-Fi). Tap the button, and I will answer as soon as it is installed. After that it works in airplane mode.',null,chat);
+  reply('[happy] '+(offlineInfo.ready?'The offline AI installed on your phone ('+(offlineInfo.name||'model')+') reads text only, it cannot see photos. ':'')+'To read photos with no key and no internet I need the free photo-reading AI (Gemma 4 E2B, about 2.6 GB, one-time download over Wi-Fi). Your current model stays installed. Tap the button, and I will answer as soon as it is ready. After that it works in airplane mode. (Settings, Offline AI, “Check offline AI” shows exactly what is installed.)',null,chat);
   const last=$('chat').lastElementChild,box=document.createElement('div');box.className='vm';box.style.cssText='margin-top:10px;display:flex;flex-direction:column;gap:8px';
   const b=document.createElement('button');b.type='button';b.textContent='⬇ Download the offline vision AI (2.6 GB)';
   const st=document.createElement('div');st.className='hint';st.style.fontSize='13px';
@@ -1944,10 +1946,12 @@ $('speak').onchange=()=>setPref('speak',$('speak').checked?'1':'0');
 try{$('websearch').checked=localStorage.getItem('websearch')!=='0'}catch(e){}
 function offlinePaint(){
   try{offlineInfo=JSON.parse(NovaNative.offlineStatus())}catch(e){offlineInfo={ready:false}}
-  $('offStat').textContent=offlineInfo.ready?'Ready: '+(offlineInfo.name||'model')+' ('+offlineInfo.mb+' MB). It is used when there is no internet, and as a last backup.':'No offline AI yet.';
+  $('offStat').textContent=!offlineInfo.ready?'No offline AI installed yet.':(offlineInfo.vision?'✓ Offline AI Installed: '+(offlineInfo.name||'model')+' ('+offlineInfo.mb+' MB). It can see photos and works with no internet.':'Installed: '+(offlineInfo.name||'model')+' ('+offlineInfo.mb+' MB). It answers text only and cannot see photos. For photos, download “Sees photos: Gemma 4 E2B” below (this keeps your current model).');
+  $('offDl').hidden=!!offlineInfo.vision;try{if(offlineInfo.vision)$('offModel').value='vision'}catch(e){}
   $('offDel').hidden=!offlineInfo.ready;
 }
 window.__novaOffline=(type,data)=>{
+  if(type==='test'){const d=$('offDiag');d.hidden=false;d.textContent=data;return}
   if(visionNote){if(type==='progress'){const [pc2,mb2]=String(data).split('|');visionNote.textContent=(+pc2>=0?pc2+'% ':'')+'('+mb2+' MB) downloading…'}else if(type==='error')visionNote.textContent='⚠ '+data;else if(type==='ready'){visionNote.textContent='✓ Installed. Reading your photo now…';const vp=visionPending;visionPending=null;visionNote=null;if(vp)setTimeout(async()=>{offlinePaint();const th=thinkBubble();let a;try{a=await ask(vp.chat,vp.img)}catch(e){a=explain(e)}th.remove();reply(a,null,vp.chat)},400)}}
   if(type==='progress'){const [pc,mb]=String(data).split('|');$('offBar').hidden=false;if(+pc>=0){$('offProg').value=+pc;$('offPct').textContent=pc+'% ('+mb+' MB)'}else{$('offProg').removeAttribute('value');$('offPct').textContent=mb+' MB copied'}}
   else{$('offBar').hidden=true;if(type==='error')$('offStat').textContent='⚠ '+data;else{offlinePaint();if(type==='ready')$('offStat').textContent='✓ Offline AI is ready. '+$('offStat').textContent}}
@@ -1956,8 +1960,13 @@ if(window.NovaNative&&NovaNative.offlineStatus){
   offlinePaint();
   $('offDl').onclick=()=>{$('offStat').textContent='Starting the download…';$('offBar').hidden=false;NovaNative.offlineDownload(offUrl()||OFF_URLS.big)};
   $('offPick').onclick=()=>NovaNative.offlinePick();
+  $('offCheck').onclick=()=>{try{const d=JSON.parse(NovaNative.offlineDiag()),s=d.status||{};$('offDiag').hidden=false;$('offDiag').textContent=
+    'Folder: '+d.path+'\nFree space: '+d.freeMb+' MB, free RAM: '+d.ramFreeMb+' of '+d.ramTotalMb+' MB\n'+
+    (d.files||[]).map(f=>'• '+f.file+' — '+Math.round(f.mb)+' MB, starts with "'+(f.header||'')+'"'+(f.readable===false?' (cannot read!)':'')).join('\n')+
+    '\nInstalled model: '+(s.ready?(s.name+' ('+s.format+')'):'none')+'\nCan see photos: '+(s.vision?'yes':'no')+'\nLast engine error: '+(d.lastError||'none')}catch(e){$('offDiag').hidden=false;$('offDiag').textContent='Could not read the model folder.'}};
+  $('offTest').onclick=()=>{$('offDiag').hidden=false;$('offDiag').textContent='Loading the model and showing it a red picture… this can take a minute.';NovaNative.offlineTest()};
   $('offDel').onclick=()=>{if(confirm('Delete the offline AI from this phone?'))NovaNative.offlineDelete()};
-}else{document.querySelectorAll('#offStat,#offModel,#offUrl,#offDl,#offPick,#offDel,#offBar').forEach(e=>e.hidden=true)}
+}else{document.querySelectorAll('#offStat,#offModel,#offUrl,#offDl,#offPick,#offDel,#offBar,#offCheck,#offTest,#offDiag').forEach(e=>e.hidden=true)}
 $('websearch').onchange=()=>{try{localStorage.setItem('websearch',$('websearch').checked?'1':'0')}catch(e){}};
 if(synth){synth.onvoiceschanged=fillVoices;fillVoices()}
 applyFace();

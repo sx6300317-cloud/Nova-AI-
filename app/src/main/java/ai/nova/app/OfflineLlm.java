@@ -46,12 +46,16 @@ final class OfflineLlm {
             JSONObject o = new JSONObject();
             File f = model();
             o.put("ready", f.isFile() && f.length() > 1000000);
+            File lf = target(true);
+            o.put("vision", lf.isFile() && lf.length() > 1000000);   // decided by the real file, not by a saved name
+            o.put("format", f.isFile() ? (f.getName().endsWith(".litertlm") ? "litertlm" : "mediapipe-task") : "none");
             o.put("mb", f.isFile() ? f.length() / 1048576 : 0);
             String name = "";
             if (nameFile().isFile()) {
                 java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(nameFile()));
                 try { name = String.valueOf(r.readLine()); } finally { r.close(); }
             }
+            if (name.isEmpty() || "null".equals(name)) name = f.isFile() ? f.getName() : "";
             o.put("name", name);
             return o.toString();
         } catch (Exception e) {
@@ -155,8 +159,7 @@ final class OfflineLlm {
                     String nm = urlIn.substring(urlIn.lastIndexOf('/') + 1);
                     int q = nm.indexOf('?');
                     if (q > 0) nm = nm.substring(0, q);
-                    target(true).delete();
-                    target(false).delete();
+                    target(nm.endsWith(".litertlm")).delete();   // only replace the same kind: a vision model is never deleted by a text model download
                     if (!part.renameTo(target(nm.endsWith(".litertlm")))) { js("error", "Could not save the model."); return; }
                     saveName(nm);
                     js("ready", "");
@@ -192,8 +195,7 @@ final class OfflineLlm {
                     }
                     closeEngine();
                     String nm2 = name == null || name.isEmpty() ? "model.task" : name;
-                    target(true).delete();
-                    target(false).delete();
+                    target(nm2.endsWith(".litertlm")).delete();
                     if (!part.renameTo(target(nm2.endsWith(".litertlm")))) { js("error", "Could not save the model."); return; }
                     saveName(nm2);
                     js("ready", "");
@@ -223,6 +225,64 @@ final class OfflineLlm {
 
     private LiteVision lite;
 
+    volatile String lastError = "";
+    volatile boolean loadedOk = false;
+
+    /** Looks at the real files on the phone and reports what is installed and whether it can be used. */
+    String diag() {
+        try {
+            JSONObject o = new JSONObject();
+            org.json.JSONArray files = new org.json.JSONArray();
+            File[] fs = dir().listFiles();
+            if (fs != null) for (File f : fs) {
+                JSONObject j = new JSONObject().put("file", f.getName()).put("mb", f.length() / 1048576.0);
+                if (f.length() > 16) {
+                    byte[] h = new byte[8];
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { int n = in.read(h); j.put("header", new String(h, 0, Math.max(0, n), "ISO-8859-1").replaceAll("[^\\x20-\\x7e]", ".")); }
+                    catch (Exception e) { j.put("header", "unreadable: " + e.getClass().getSimpleName()); }
+                }
+                j.put("readable", f.canRead());
+                files.put(j);
+            }
+            o.put("files", files);
+            o.put("status", new JSONObject(status()));
+            o.put("path", dir().getAbsolutePath());
+            o.put("freeMb", dir().getUsableSpace() / 1048576);
+            android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) { android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi); o.put("ramFreeMb", mi.availMem / 1048576).put("ramTotalMb", mi.totalMem / 1048576); }
+            o.put("engineLoaded", loadedOk);
+            o.put("lastError", lastError);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"error\":\"" + e.getClass().getSimpleName() + "\"}";
+        }
+    }
+
+    /** Real test: loads the model and shows it a plain red picture. Nothing here is faked: the answer is the model's own. */
+    void test() {
+        io.execute(new Runnable() {
+            @Override public void run() {
+                long t0 = System.currentTimeMillis();
+                try {
+                    if (!model().isFile()) { js("test", "No model is installed."); return; }
+                    if (!isLite()) {
+                        String r = generate("<start_of_turn>user\nSay OK.<end_of_turn>\n<start_of_turn>model\n");
+                        js("test", "Text test passed in " + (System.currentTimeMillis() - t0) / 1000 + " s. Answer: " + r.trim() + "\nThis model cannot look at pictures.");
+                        return;
+                    }
+                    android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(160, 160, android.graphics.Bitmap.Config.ARGB_8888);
+                    bm.eraseColor(0xFFD32F2F);
+                    File img = new File(ctx.getCacheDir(), "vision-test.jpg");
+                    try (FileOutputStream fo = new FileOutputStream(img)) { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, fo); }
+                    String r = generateLite("You are a careful assistant.", "What colour fills this picture? Answer with one word.", img.getAbsolutePath());
+                    js("test", "Picture test passed in " + (System.currentTimeMillis() - t0) / 1000 + " s. I showed it a red picture and the model answered: " + r.trim());
+                } catch (Throwable t) {
+                    js("test", "Test FAILED: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                }
+            }
+        });
+    }
+
     private synchronized void closeEngine() {
         if (engine != null) { try { engine.close(); } catch (Throwable ignored) { } engine = null; }
         if (lite != null) { lite.close(); }
@@ -232,7 +292,16 @@ final class OfflineLlm {
     synchronized String generateLite(String system, String prompt, String imagePath) throws Exception {
         if (!model().isFile()) throw new IllegalStateException("no model");
         if (lite == null) lite = new LiteVision(ctx);
-        return lite.generate(model().getAbsolutePath(), imagePath, system, prompt);
+        try {
+            String r = lite.generate(model().getAbsolutePath(), imagePath, system, prompt);
+            lastError = ""; loadedOk = true;
+            return r;
+        } catch (Throwable t) {
+            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+            loadedOk = false;
+            if (t instanceof Exception) throw (Exception) t;
+            throw new RuntimeException(lastError);
+        }
     }
 
     /** Runs the model. The first call also loads it, which can take a little while. */

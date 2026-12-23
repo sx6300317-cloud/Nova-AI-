@@ -1024,6 +1024,8 @@ public class NovaBridge {
     @JavascriptInterface public String offlineStatus() { return offline().status(); }
     @JavascriptInterface public void offlineDownload(String url) { offline().download(url == null ? "" : url.trim()); }
     @JavascriptInterface public void offlineCancel() { offline().cancelDownload(); }
+    @JavascriptInterface public String offlineDiag() { return offline().diag(); }
+    @JavascriptInterface public void offlineTest() { offline().test(); }
     @JavascriptInterface public void offlineDelete() { offline().delete(); }
 
     @JavascriptInterface
