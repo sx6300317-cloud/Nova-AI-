@@ -738,6 +738,7 @@ function smallTalk(q){
 }
 const RECALL=/what (?:were we|did we|have we|was i) (?:talk|talking|discuss|chat|saying)|what was (?:i|we) (?:saying|talking)|remind me what we|আমরা (?:একটু আগে )?(?:কী|কি) (?:নিয়ে )?(?:কথা|আলোচনা)|একটু আগে (?:কী|কি) (?:নিয়ে )?(?:কথা|বলছিলাম)|কী নিয়ে কথা/i;
 function command(q){
+  q=String(q).trim().replace(/^(?:(?:hey |ok |okay )?nova[,.]?\s*|i\s+(?:say|said|want you to|want to|told you to)\s+|please\s+|can you\s+|could you\s+|now\s+)+/i,'');
   const st=smallTalk(q);if(st)return st;
   if(!hasAI()&&RECALL.test(q)){
     const c=(chats[cur]||[]).filter(m=>m.role==='user'&&m.text).slice(0,-1).slice(-4).map(m=>'“'+m.text.slice(0,80)+'”');
@@ -769,6 +770,9 @@ function command(q){
     const w=yt(o[1].trim());if(w&&window.NovaNative&&NovaNative.launch)return R('youtube',w)}
   /* long commands: "go to WhatsApp and send hello message to Tanvir" / "হোয়াটসঅ্যাপে গিয়ে তানবীরকে হ্যালো মেসেজ পাঠাও" */
   {let w;
+   if((w=q.trim().match(/^(?:go to|open)\s+whats\s?app(?:\s+(?:and|then))?\s+(?:find|search(?:\s+for)?|look\s+for|go to|open|select|choose)\s+(.+?)\s+(?:and|then)\s+(?:type|send|write|text|say)\s+(?:a\s+)?(?:message\s+)?(?:saying\s+)?(.+?)[.!]?$/i))||(w=q.trim().match(/^(?:find|search(?:\s+for)?|open)\s+(.+?)\s+(?:on|in)\s+whats\s?app\s+(?:and|then)\s+(?:type|send|write|text|say)\s+(?:a\s+)?(?:message\s+)?(?:saying\s+)?(.+?)[.!]?$/i))){const r=R('message',w[1].trim()+'|'+w[2].replace(/^(?:a\s+)?message\s+/i,'').trim()+'|whatsapp');if(r)return r}
+   if((w=q.trim().match(/^হোয়াটস\s?অ্যাপ(?:ে)?\s*(?:ওপেন করে|খুলে|গিয়ে)?\s*(.+?)\s*(?:কে)?\s*(?:খুঁজে(?: বের করে)?|সার্চ করে)\s*(.+?)\s*(?:লিখে|লিখো)?\s*(?:পাঠাও|পাঠিয়ে দাও|দাও)[।.!]*$/)))
+     {const r=R('message',w[1].trim()+'|'+w[2].trim()+'|whatsapp');if(r)return r}
    if((w=q.trim().match(/^(?:please\s+)?(?:in\s+|on\s+|via\s+)?whats\s?app\s+(?:(voice|video)\s+)?call\s+(.+?)(?:\s+(?:you|please|now|for me))?[.!]?$/i))||(w=q.trim().match(/^(?:please\s+)?(?:(voice|video)\s+)?call\s+(.+?)\s+(?:on|in|via|using)\s+whats\s?app[.!]?$/i))){const r=R('wacall',w[2].trim()+'|'+(w[1]||'voice').toLowerCase());if(r)return r}
    if((w=q.trim().match(/^(?:হোয়াটস\s?অ্যাপে?\s*(?:গিয়ে\s*)?)(.+?)\s*কে\s*(ভিডিও\s*)?(?:ভয়েস\s*)?কল\s*(?:করো|কর|দাও|দিয়ে দাও)?[।.!]*$/))||(w=q.trim().match(/^(.+?)\s*কে\s*হোয়াটস\s?অ্যাপে?\s*(ভিডিও\s*)?(?:ভয়েস\s*)?কল\s*(?:করো|কর|দাও|দিয়ে দাও)?[।.!]*$/))){const r=R('wacall',w[1].trim()+'|'+(w[2]?'video':'voice'));if(r)return r}}
   {const wa=/whats\s?app|হোয়াটস\s?অ্যাপ/i.test(q);
@@ -1529,12 +1533,24 @@ function topicQ(q){
   if(lastTopic&&s.split(/\s+/).length<=7&&FOLLOW.test(s))return lastTopic+' '+s.replace(/\b(it|that|this|he|she|him|her)\b/gi,'').replace(/\s+/g,' ').trim();
   lastTopic=s;return s;
 }
-async function webAnswer(q,chat){
+const coreQ=q=>q.replace(/^(?:please\s+)?(?:who\s+(?:is|was|are|were)|what\s+(?:is|are|was|were)|tell me (?:more )?about|what do you know about|can you tell me about)\s+/i,'').replace(/^(?:কে|কী|কি)\s+/,'').replace(/\s*(?:কে|কী|কি)\s*[?।]*$/,'').replace(/[?।.!]+$/,'').trim()||q;
+const normS=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+function relevance(q,x){
+  const toks=q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(t=>t.length>1),hay=x.toLowerCase(),j=normS(q);let s=0;
+  toks.forEach(t=>{if(hay.includes(t))s++});
+  if(j.length>3&&normS(x).includes(j))s+=toks.length+1;
+  return s;
+}
+async function webAnswer(q0,chat){
+  const q=coreQ(q0);
   const th=thinkBubble();$('status').textContent='Searching the web…';
   let r=null;try{r=await Promise.race([native('websearch','',{q}),new Promise(ok=>setTimeout(()=>ok(null),12000))])}catch(e){}
   th.remove();
   let d={};try{d=r&&r.status===200?JSON.parse(r.text):{}}catch(e){}
-  const list=d.results||[],w=d.wiki;
+  let list=d.results||[],w=d.wiki;
+  /* keep only what is really about the question: a Wikipedia page or result that shares none of its words is dropped */
+  if(w&&relevance(q,w.t+' '+w.x)===0)w=null;
+  list=list.map(x=>({x,s:relevance(q,x.t+' '+x.s)})).sort((a,b)=>b.s-a.s).map(o=>o.x);
   if(!list.length&&!w){reply('[sad] I could not find anything for "'+q+'". Check the internet and try other words.',null,chat);return}
   reply('[happy] '+(w?w.x:(list[0].s||list[0].t)),null,chat);
   const last=$('chat').lastElementChild,box=document.createElement('div');box.className='rl';
@@ -1598,6 +1614,7 @@ async function send(q){
     waitingMedia.push({snap:chat.slice(),img:ph,chat});
     done();return reply('[happy] Got it, I saved your '+(media.length?'video/recording':'picture')+'. There is no internet right now, so I cannot look at it yet. I will look at it by myself as soon as you are online again.',null,chat);
   }
+  if(!hasAI()&&!ph&&!media.length&&/^(?:open|go to|find|type|send|text|call|play|turn|set)\b/i.test(q)&&q.split(/\s+/).length>3){reply('[sad] I could not follow that command. Try: "send hello message to Hassan on WhatsApp", "call Hassan" or "open YouTube and search …".',null,chat);done();return}
   if(!hasAI()&&online()&&!ph&&!media.length&&q.length>2&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>webAnswer(topicQ(q),chat)).then(done,done);return}
   /* Messages sent while Nova is still answering wait in line, so you can keep typing. */
   chain=chain.then(async()=>{
@@ -1628,6 +1645,7 @@ function livePart(t){
   p.textContent='You: '+t+' …';L.scrollTop=1e9;
 }
 window.__novaPartial=t=>livePart(t);
+window.__novaBarge=()=>{if(bargeTok){bargeStop();interrupted()}};
 window.__novaBgNote=m=>{$('cap').textContent=m};
 window.__novaBgSwitch=()=>{$('cap').textContent='The key was refused, listening with the phone itself.';bgBroken=false;if(!$('live').hidden&&!muted)setTimeout(()=>listen('live'),300)};
 /* Watchdog: if live chat is open but nothing is listening, speaking or thinking, start listening again */
@@ -1663,10 +1681,11 @@ function speakText(text,done,noBarge){
 /* Live chat: if you start talking while Nova is talking, Nova stops and asks what you were saying */
 let curU=null,bargeTok=null;
 const bargeOn=()=>getPref('barge','1')==='1';
-function bargeStop(){const k=bargeTok;bargeTok=null;try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}}   /* never opens or closes the microphone itself: every microphone start/stop made a beep on some phones */
+function bargeStop(){const k=bargeTok;bargeTok=null;if(k&&k.native){try{NovaNative.bargeStop()}catch(e){}return}try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}}   /* never opens or closes the microphone itself: every microphone start/stop made a beep on some phones */
 async function bargeStart(){
   bargeStop();
   if(!bargeOn()||$('live').hidden)return;
+  if(window.NovaNative&&NovaNative.bargeStart){const k={native:true};bargeTok=k;try{NovaNative.bargeStart();return}catch(e){bargeTok=null}}
   if(appHidden()||!canRec()||pickSR('live')!==RecSR)return;
   const k={};bargeTok=k;
   try{
