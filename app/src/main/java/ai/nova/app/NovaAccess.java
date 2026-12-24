@@ -18,7 +18,9 @@ public class NovaAccess extends AccessibilityService {
     private static volatile long armedUntil = 0;
     private static NovaAccess inst;
 
-    static void arm() { armedUntil = System.currentTimeMillis() + 25000; }
+    private static volatile String mode = "send";
+
+    static void arm(String m) { mode = m; armedUntil = System.currentTimeMillis() + 25000; }
 
     static boolean enabled(Context c) {
         try {
@@ -41,13 +43,40 @@ public class NovaAccess extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
-            AccessibilityNodeInfo send = find(root);
+            AccessibilityNodeInfo send = "confirm".equals(mode) ? findText(root, new String[]{"Call", "CALL", "কল করুন", "কল"})
+                    : "voice".equals(mode) ? findDesc(root, new String[]{"Voice call", "Audio call", "ভয়েস কল"})
+                    : "video".equals(mode) ? findDesc(root, new String[]{"Video call", "ভিডিও কল"}) : find(root);
             if (send != null) {
                 AccessibilityNodeInfo n = send;
                 while (n != null && !n.isClickable()) n = n.getParent();
-                if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) armedUntil = 0;
+                if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    if ("voice".equals(mode) || "video".equals(mode)) { mode = "confirm"; armedUntil = System.currentTimeMillis() + 8000; }   // WhatsApp may ask once more
+                    else armedUntil = 0;
+                }
             }
         } catch (Exception ignored) { }
+    }
+
+    private AccessibilityNodeInfo findDesc(AccessibilityNodeInfo root, String[] names) {
+        for (String d : names) {
+            List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText(d);
+            if (l != null) for (AccessibilityNodeInfo n : l) {
+                CharSequence cd = n.getContentDescription();
+                if (cd != null && cd.toString().equalsIgnoreCase(d)) return n;
+            }
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo findText(AccessibilityNodeInfo root, String[] names) {
+        for (String d : names) {
+            List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText(d);
+            if (l != null) for (AccessibilityNodeInfo n : l) {
+                CharSequence tx = n.getText();
+                if (tx != null && tx.toString().trim().equalsIgnoreCase(d) && n.isClickable()) return n;
+            }
+        }
+        return null;
     }
 
     private AccessibilityNodeInfo find(AccessibilityNodeInfo root) {

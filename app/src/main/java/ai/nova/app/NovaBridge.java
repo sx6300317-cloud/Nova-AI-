@@ -1178,6 +1178,13 @@ public class NovaBridge {
     private BgListen bg;
 
     private BgSr bgSr;
+    private BargeMon barge;
+
+    @JavascriptInterface
+    public void bargeStart() { if (barge == null) barge = new BargeMon(act.getApplicationContext(), this); barge.start(); }
+
+    @JavascriptInterface
+    public void bargeStop() { if (barge != null) barge.stop(); }
     volatile boolean groqBad = false;   // the Groq key was refused: listen with the phone's own recogniser instead
 
     /** Starts background listening. With a Groq key: own microphone + Whisper. Without any key: the phone's recogniser inside the service. */
@@ -1321,9 +1328,22 @@ public class NovaBridge {
                     done = (found ? "" : "?") + who;
                     if (found && app.contains("whats")) {
                         boolean auto = NovaAccess.enabled(act);
-                        if (auto) NovaAccess.arm();
+                        if (auto) NovaAccess.arm("send");
                         done += auto ? "|auto" : "|manual";
                     }
+                    break;
+                }
+                case "wacall": {
+                    String[] p = arg.split("\\|", -1);
+                    String who = p[0].trim();
+                    boolean video = p.length > 1 && p[1].contains("video");
+                    String num = numberFor(who);
+                    if ("ERR:perm".equals(num)) return num;
+                    if (num == null) return "ERR:nocontact";
+                    i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + whatsDigits(num)));
+                    boolean auto = NovaAccess.enabled(act);
+                    if (auto) NovaAccess.arm(video ? "video" : "voice");
+                    done = who + (auto ? "|auto" : "|manual");
                     break;
                 }
                 case "call": {

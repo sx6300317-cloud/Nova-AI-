@@ -767,6 +767,9 @@ function command(q){
   if((o=q.trim().match(/^(?:open\s+)?youtube\s*(?:and|then)?\s*(?:search|play|find)\s+(?:for\s+)?(.+)$/i))||(o=q.trim().match(/^(?:search|play|find)\s+(.+?)\s+(?:on|in)\s+youtube$/i))||(o=q.trim().match(/^(?:ইউটিউব|ইউটিউবে|ইউটিউবে গিয়ে)\s*(?:ওপেন করে|খুলে|ওপেন করো)?\s*(.+?)\s*(?:সার্চ করো|সার্চ কর|খুঁজো|খুঁজে দাও|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))||(o=q.trim().match(/^(.+?)\s*ইউটিউবে\s*(?:সার্চ করো|খুঁজো|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))){
     const w=yt(o[1].trim());if(w&&window.NovaNative&&NovaNative.launch)return R('youtube',w)}
   /* long commands: "go to WhatsApp and send hello message to Tanvir" / "হোয়াটসঅ্যাপে গিয়ে তানবীরকে হ্যালো মেসেজ পাঠাও" */
+  {let w;
+   if((w=q.trim().match(/^(?:please\s+)?(?:in\s+|on\s+|via\s+)?whats\s?app\s+(?:(voice|video)\s+)?call\s+(.+?)(?:\s+(?:you|please|now|for me))?[.!]?$/i))||(w=q.trim().match(/^(?:please\s+)?(?:(voice|video)\s+)?call\s+(.+?)\s+(?:on|in|via|using)\s+whats\s?app[.!]?$/i))){const r=R('wacall',w[2].trim()+'|'+(w[1]||'voice').toLowerCase());if(r)return r}
+   if((w=q.trim().match(/^(?:হোয়াটস\s?অ্যাপে?\s*(?:গিয়ে\s*)?)(.+?)\s*কে\s*(ভিডিও\s*)?(?:ভয়েস\s*)?কল\s*(?:করো|কর|দাও|দিয়ে দাও)?[।.!]*$/))||(w=q.trim().match(/^(.+?)\s*কে\s*হোয়াটস\s?অ্যাপে?\s*(ভিডিও\s*)?(?:ভয়েস\s*)?কল\s*(?:করো|কর|দাও|দিয়ে দাও)?[।.!]*$/))){const r=R('wacall',w[1].trim()+'|'+(w[2]?'video':'voice'));if(r)return r}}
   {const wa=/whats\s?app|হোয়াটস\s?অ্যাপ/i.test(q);
    const q2=q.trim().replace(/^(?:please\s+)?(?:go to|open)\s+whats\s?app\s*(?:and|then)?\s*/i,'').replace(/^হোয়াটস\s?অ্যাপে?\s*(?:যাও|গিয়ে|ওপেন করে|খুলে)?\s*(?:এবং|আর|তারপর)?\s*/,'');
    let m2;
@@ -1388,6 +1391,8 @@ function runTool(kind,arg){
   if(r==='ERR:perm')return{ok:false,msg:'Allow the Contacts permission on the popup, then say it again.'};
   if(r==='ERR:nocontact')return{ok:false,msg:'I could not find "'+arg+'" in your contacts.'};
   if(kind==='message'&&r.startsWith('OK:?'))return{ok:true,msg:'"'+r.slice(4)+'" is not in your contacts. Message opened; choose the person and press send.'};
+  if(kind==='wacall'&&/\|auto$/.test(r))return{ok:true,msg:'Calling '+r.slice(3).replace('|auto','')+' on WhatsApp…'};
+  if(kind==='wacall'&&/\|manual$/.test(r))return{ok:true,msg:'WhatsApp is open for '+r.slice(3).replace('|manual','')+'. Tap the call button. To call by itself, turn on "Nova auto-send" in Settings > Accessibility.'};
   if(kind==='message'&&/\|auto$/.test(r))return{ok:true,msg:'WhatsApp opened for '+r.slice(3).replace('|auto','')+'. Sending "'+(arg.split('|')[1]||'')+'" now…'};
   if(kind==='message'&&/\|manual$/.test(r))return{ok:true,msg:'WhatsApp is ready for '+r.slice(3).replace('|manual','')+'. Press send. To send by itself next time, turn on "Nova auto-send" in Settings > Accessibility.'};
   if(r.startsWith('OK'))return {ok:true,msg:({youtube:'Searching YouTube for "'+arg+'"',map:'Opened the map for "'+arg+'"',torch:'Flashlight '+r.slice(3),volume:'Volume '+r.slice(3),media:'Done',battery:'Battery is '+r.slice(3),message:'Message ready for '+r.slice(3)+'. Press send.',open:'Opened '+arg,web:'Opened the page',search:'Searching Google for "'+arg+'"',call:'Dialer opened for '+r.slice(3)+'. Press call.',alarm:'Alarm set for '+r.slice(3),settings:'Opened settings'})[kind]};
@@ -1622,6 +1627,7 @@ function livePart(t){
   p.textContent='You: '+t+' …';L.scrollTop=1e9;
 }
 window.__novaPartial=t=>livePart(t);
+window.__novaBarge=()=>{if(bargeTok){bargeStop();interrupted()}};
 window.__novaBgNote=m=>{$('cap').textContent=m};
 window.__novaBgSwitch=()=>{$('cap').textContent='The key was refused, listening with the phone itself.';bgBroken=false;if(!$('live').hidden&&!muted)setTimeout(()=>listen('live'),300)};
 /* Watchdog: if live chat is open but nothing is listening, speaking or thinking, start listening again */
@@ -1657,12 +1663,15 @@ function speakText(text,done,noBarge){
 /* Live chat: if you start talking while Nova is talking, Nova stops and asks what you were saying */
 let curU=null,bargeTok=null;
 const bargeOn=()=>getPref('barge','1')==='1';
-function bargeStop(){const k=bargeTok;bargeTok=null;try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}
+function bargeStop(){const k=bargeTok;bargeTok=null;if(k&&k.native){try{NovaNative.bargeStop()}catch(e){}return}
+  try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}
   /* the phone recogniser cannot hear while this page also holds the microphone: let go of it unless the page recorder is the one in use */
   if(k){try{if(pickSR('live')!==RecSR)micClose()}catch(e){}}}
 async function bargeStart(){
   bargeStop();
-  if(!bargeOn()||$('live').hidden||appHidden()||!canRec()||pickSR('live')!==RecSR)return;
+  if(!bargeOn()||$('live').hidden)return;
+  if(window.NovaNative&&NovaNative.bargeStart){const k={native:true};bargeTok=k;try{NovaNative.bargeStart();return}catch(e){bargeTok=null}}
+  if(appHidden()||!canRec()||pickSR('live')!==RecSR)return;
   const k={};bargeTok=k;
   try{
     const m=await micOpen();
@@ -1714,7 +1723,7 @@ function listen(m){
     else if(mode==='live'){$('orb').style.scale=1;liveHear(t,alt.low)}
     else{const w=t.match(/(হেই|হে|hey|hay|ok|okay)[ ,]*(nova|নোভা)[ ,।.!?]*/i);if(w){openLive();const rest=t.slice(w.index+w[0].length).trim();if(rest.length>1)setTimeout(()=>send(rest),1300)}}
   };
-  if(m==='live'){if(rec instanceof NativeSR)rec.interim=true;rec.oninterim=livePart}
+  if(m==='live')rec.oninterim=livePart
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
   rec.onspeechend=()=>$('orb').style.scale=1;
   rec.onerror=e=>{if(e.error==='not-allowed'){failed=true;alertMsg('Microphone access was blocked. Try opening the file in your browser.')}
