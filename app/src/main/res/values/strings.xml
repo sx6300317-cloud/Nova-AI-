@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Nova AI</string>
+    <string name="access_desc">Lets Nova press the Send button in WhatsApp after it has typed your message, only when you ask it to.</string>
 </resources>

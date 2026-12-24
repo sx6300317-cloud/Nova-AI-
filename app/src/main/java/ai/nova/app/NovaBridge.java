@@ -1167,6 +1167,14 @@ public class NovaBridge {
         });
     }
 
+    @JavascriptInterface
+    public boolean accessEnabled() { return NovaAccess.enabled(act); }
+
+    @JavascriptInterface
+    public void openAccessSettings() {
+        try { act.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+    }
+
     private BgListen bg;
 
     private BgSr bgSr;
@@ -1310,6 +1318,11 @@ public class NovaBridge {
                         i.putExtra("sms_body", text);
                     }
                     done = (found ? "" : "?") + who;
+                    if (found && app.contains("whats")) {
+                        boolean auto = NovaAccess.enabled(act);
+                        if (auto) NovaAccess.arm();
+                        done += auto ? "|auto" : "|manual";
+                    }
                     break;
                 }
                 case "call": {

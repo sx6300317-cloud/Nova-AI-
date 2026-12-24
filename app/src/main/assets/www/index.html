@@ -250,6 +250,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
+<button id="accBtn" type="button">💬 Auto-send in WhatsApp (Accessibility)</button>
 <button id="vsetup" type="button">🎙 Voice setup</button>
 <label><input type="checkbox" id="vlock"> Only answer my voice (uses the voice saved in Voice setup)</label>
 <small id="vstat"></small>
@@ -765,6 +766,12 @@ function command(q){
   const yt=q=>q.replace(/\b(a|an|some|the)\s+(song|video)\b/i,'').replace(/^(একটা|একটি)\s*/,'').replace(/(গান|song|video|ভিডিও)\s*$/i,m=>/song|video/i.test(m)?'':m).trim();
   if((o=q.trim().match(/^(?:open\s+)?youtube\s*(?:and|then)?\s*(?:search|play|find)\s+(?:for\s+)?(.+)$/i))||(o=q.trim().match(/^(?:search|play|find)\s+(.+?)\s+(?:on|in)\s+youtube$/i))||(o=q.trim().match(/^(?:ইউটিউব|ইউটিউবে|ইউটিউবে গিয়ে)\s*(?:ওপেন করে|খুলে|ওপেন করো)?\s*(.+?)\s*(?:সার্চ করো|সার্চ কর|খুঁজো|খুঁজে দাও|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))||(o=q.trim().match(/^(.+?)\s*ইউটিউবে\s*(?:সার্চ করো|খুঁজো|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))){
     const w=yt(o[1].trim());if(w&&window.NovaNative&&NovaNative.launch)return R('youtube',w)}
+  /* long commands: "go to WhatsApp and send hello message to Tanvir" / "হোয়াটসঅ্যাপে গিয়ে তানবীরকে হ্যালো মেসেজ পাঠাও" */
+  {const wa=/whats\s?app|হোয়াটস\s?অ্যাপ/i.test(q);
+   const q2=q.trim().replace(/^(?:please\s+)?(?:go to|open)\s+whats\s?app\s*(?:and|then)?\s*/i,'').replace(/^হোয়াটস\s?অ্যাপে?\s*(?:যাও|গিয়ে|ওপেন করে|খুলে)?\s*(?:এবং|আর|তারপর)?\s*/,'');
+   let m2;
+   if((m2=q2.match(/^(?:send\s+(?:a\s+)?)?(.+?)\s+(?:message|text)\s+to\s+([^\s]+?)(?:\s+(?:on|in|via)\s+whats\s?app)?[.!]?$/i))&&!/^(me)$/i.test(m2[2])){const r=R('message',m2[2]+'|'+m2[1].replace(/^(?:a|an)\s+/i,'')+'|'+(wa?'whatsapp':'sms'));if(r)return r}
+   if((m2=q2.match(/^(.+?)\s*কে\s+(.+?)\s+(?:মেসেজ|এসএমএস)\s*(?:পাঠাও|পাঠিয়ে দাও|করো|কর|দাও|দিয়ে দাও)[।.!]*$/))){const r=R('message',m2[1].trim()+'|'+m2[2].trim()+'|'+(wa?'whatsapp':'sms'));if(r)return r}}
   const cleanMsg=x=>(x||'').replace(/^(?:যে|বলে|লিখে|লেখো|বলো|saying|that says|that|say)\s*[:,]?\s*/i,'').replace(/^(তাড়াতাড়ি|জলদি|এখনই|এখন|quickly|fast|now)$/i,'').trim();
   if((o=q.trim().match(/^(.+?)\s*কে\s*(?:(হোয়াটসঅ্যাপে|হোয়াটস অ্যাপে|হোয়াটসঅ্যাপ)\s*)?(?:একটা\s*)?(?:মেসেজ|এসএমএস)\s*(?:করো|কর|পাঠাও|দাও|দিয়ে দাও)?\s*(.*)$/))){
     const r=R('message',o[1].trim()+'|'+cleanMsg(o[3])+'|'+(o[2]?'whatsapp':'sms'));if(r)return r}
@@ -1381,6 +1388,8 @@ function runTool(kind,arg){
   if(r==='ERR:perm')return{ok:false,msg:'Allow the Contacts permission on the popup, then say it again.'};
   if(r==='ERR:nocontact')return{ok:false,msg:'I could not find "'+arg+'" in your contacts.'};
   if(kind==='message'&&r.startsWith('OK:?'))return{ok:true,msg:'"'+r.slice(4)+'" is not in your contacts. Message opened; choose the person and press send.'};
+  if(kind==='message'&&/\|auto$/.test(r))return{ok:true,msg:'WhatsApp opened for '+r.slice(3).replace('|auto','')+'. Sending "'+(arg.split('|')[1]||'')+'" now…'};
+  if(kind==='message'&&/\|manual$/.test(r))return{ok:true,msg:'WhatsApp is ready for '+r.slice(3).replace('|manual','')+'. Press send. To send by itself next time, turn on "Nova auto-send" in Settings > Accessibility.'};
   if(r.startsWith('OK'))return {ok:true,msg:({youtube:'Searching YouTube for "'+arg+'"',map:'Opened the map for "'+arg+'"',torch:'Flashlight '+r.slice(3),volume:'Volume '+r.slice(3),media:'Done',battery:'Battery is '+r.slice(3),message:'Message ready for '+r.slice(3)+'. Press send.',open:'Opened '+arg,web:'Opened the page',search:'Searching Google for "'+arg+'"',call:'Dialer opened for '+r.slice(3)+'. Press call.',alarm:'Alarm set for '+r.slice(3),settings:'Opened settings'})[kind]};
   if(kind==='web'||kind==='search'){try{window.open(kind==='web'?(/^https?:/i.test(arg)?arg:'https://'+arg):'https://www.google.com/search?q='+encodeURIComponent(arg),'_blank');return{ok:true,msg:'Opened in the browser'}}catch(e){}}
   return {ok:false,msg:r==='ERR:notfound'?'I could not find an app called "'+arg+'".':'I could not do that on this phone.'};
@@ -2013,6 +2022,7 @@ window.__novaWake=cmd=>{
   if(cmd.length>1)setTimeout(()=>send(cmd),1300);
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
+$('accBtn').onclick=()=>{try{NovaNative.openAccessSettings()}catch(e){}};
 $('barge').checked=bargeOn();$('barge').onchange=()=>setPref('barge',$('barge').checked?'1':'0');
 $('smartstt').checked=smartStt();$('smartstt').onchange=()=>setPref('smartstt',$('smartstt').checked?'1':'0');
 $('sttlang').value=getPref('sttlang','auto');$('sttlang').onchange=()=>setPref('sttlang',$('sttlang').value);
