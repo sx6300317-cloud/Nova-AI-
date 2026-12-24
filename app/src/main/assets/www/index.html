@@ -35,6 +35,10 @@ h1{font:700 22px 'Baloo Da 2',sans-serif;flex:1}
 [hidden]{display:none!important}
 #live{align-items:center;justify-content:space-between;text-align:center}
 #live .orb{width:200px;height:200px}
+#liveLog{width:100%;max-height:27vh;overflow:auto;display:flex;flex-direction:column;gap:6px;text-align:left;font-size:14px;line-height:1.4}
+#liveLog p{margin:0;padding:6px 11px;border-radius:14px;background:var(--card);max-width:88%;align-self:flex-start}
+#liveLog p.you{align-self:flex-end;background:var(--tint)}
+#liveLog p.part{opacity:.65}
 #vid{max-width:100%;max-height:30vh;border-radius:16px}
 .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 select{background:var(--card);border:0;border-radius:12px;padding:10px;width:100%}
@@ -203,6 +207,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <p id="status" aria-live="polite">Listening…</p>
 <div class="orb face main" id="orb" role="button" aria-label="Interrupt and speak"></div>
 <p id="cap">Start talking. Tap the orb to interrupt.</p>
+<div id="liveLog" aria-live="polite"></div>
 <video id="vid" autoplay playsinline muted hidden></video>
 <div class="row">
 <button id="cam">📷 Camera</button>
@@ -230,7 +235,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 </section>
 <section id="prefs" class="sheet" hidden>
 <h1 style="flex:0">Settings</h1>
-<label>Language<select id="lang"><option value="en-US">English</option><option value="bn-BD">Bengali</option></select></label>
+<label>Language<select id="lang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="bn-BD">Bengali (বাংলা)</option><option value="hi-IN">Hindi (हिन्दी)</option><option value="ur-PK">Urdu (اردو)</option><option value="ar-SA">Arabic (العربية)</option><option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="pt-BR">Portuguese</option><option value="ru-RU">Russian</option><option value="tr-TR">Turkish</option><option value="id-ID">Indonesian</option><option value="ms-MY">Malay</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option><option value="mr-IN">Marathi</option><option value="gu-IN">Gujarati</option><option value="ne-NP">Nepali</option><option value="zh-CN">Chinese</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="it-IT">Italian</option><option value="th-TH">Thai</option><option value="vi-VN">Vietnamese</option><option value="fa-IR">Persian</option><option value="sw-KE">Swahili</option></select></label>
+<label><input type="checkbox" id="barge"> Interrupt Nova by speaking while it talks (live chat). Works best with earphones.</label>
 <label><input type="checkbox" id="smartstt"> Smart speech checks (beta): auto English/Bengali, ask to repeat unclear speech, wait for unfinished sentences. Leave off for the plain live chat.</label>
 <label>Speech recognition language<select id="sttlang"><option value="auto">Auto (English and Bengali)</option><option value="en">English only</option><option value="bn">Bengali only</option></select></label>
 <label>Names and words Nova should recognise (one per line)<textarea id="vocab" rows="3" placeholder="Tanvir&#10;Rafiq&#10;my project name"></textarea></label>
@@ -728,8 +734,14 @@ function smallTalk(q){
     return R(['sad',["I'm sorry you feel that way. Want to talk about it? I'm listening.","That sounds rough. I'm here, tell me what's going on."]],["শুনে খারাপ লাগলো। চাইলে আমাকে বলো, আমি শুনছি।","আমি আছি তোমার সাথে। কী হয়েছে বলো তো?"]);
   return null;
 }
+const RECALL=/what (?:were we|did we|have we|was i) (?:talk|talking|discuss|chat|saying)|what was (?:i|we) (?:saying|talking)|remind me what we|আমরা (?:একটু আগে )?(?:কী|কি) (?:নিয়ে )?(?:কথা|আলোচনা)|একটু আগে (?:কী|কি) (?:নিয়ে )?(?:কথা|বলছিলাম)|কী নিয়ে কথা/i;
 function command(q){
   const st=smallTalk(q);if(st)return st;
+  if(!hasAI()&&RECALL.test(q)){
+    const c=(chats[cur]||[]).filter(m=>m.role==='user'&&m.text).slice(0,-1).slice(-4).map(m=>'“'+m.text.slice(0,80)+'”');
+    const bn=/[\u0980-\u09FF]/.test(q);
+    return{text:c.length?(bn?'[happy] আমরা এই নিয়ে কথা বলেছি: ':'[happy] Just before this we talked about: ')+c.join(bn?', তারপর ':', then ')+'.':(bn?'[happy] আমরা মাত্র শুরু করেছি, এখনো কিছু বলা হয়নি।':'[happy] We have only just started, there is nothing yet.')}
+  }
   const s=en(q.toLowerCase());let m;
   if((m=s.match(/(\d+)\s*(সেকেন্ড|মিনিট|second|minute)/))&&/টাইমার|timer/.test(s)){
     const ms=m[1]*(/মিনিট|minute/.test(m[2])?60000:1000);
@@ -1494,6 +1506,14 @@ async function imageAnswer(iq,chat,img){
     const bar=last.querySelector('.acts');bar?bar.before(box):last.append(box);
   }catch(e){try{th.remove()}catch(_){}reply('[sad] Picture search failed. Your photo and chat are safe, try again.',null,chat)}
 }
+/* Memory without any AI: Nova keeps the last search topic and joins short follow-ups ("how old is he?") to it */
+let lastTopic='';
+const FOLLOW=/^(?:and |also |what about |how about |tell me |আর |এবং )?(?:(?:it|that|this|they|them|he|him|she|her|its|his|their|those|these)\b|why\b|how (?:old|many|much|tall|big|long)\b|when\b|where\b|who\b|more\b|আরও|এটা|ওটা|সে |তার|কেন|কখন|কোথায়|কত)/i;
+function topicQ(q){
+  const s=q.trim();
+  if(lastTopic&&s.split(/\s+/).length<=7&&FOLLOW.test(s))return lastTopic+' '+s.replace(/\b(it|that|this|he|she|him|her)\b/gi,'').replace(/\s+/g,' ').trim();
+  lastTopic=s;return s;
+}
 async function webAnswer(q,chat){
   const th=thinkBubble();$('status').textContent='Searching the web…';
   let r=null;try{r=await Promise.race([native('websearch','',{q}),new Promise(ok=>setTimeout(()=>ok(null),12000))])}catch(e){}
@@ -1554,16 +1574,16 @@ async function send(q){
   const iq=imageQuery(q,!!img);
   if(iq&&!media.length&&window.NovaNative&&NovaNative.call&&(online()||iq.fromPhoto||iq.q)){chain=chain.then(()=>imageAnswer(iq,chat,img)).then(done,done);return}
   const pq=platformQuery(q);
-  if(pq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>platformAnswer(pq,chat)).then(done,done);return}
+  if(pq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){lastTopic=pq.q;chain=chain.then(()=>platformAnswer(pq,chat)).then(done,done);return}
   const wq=webQuery(q);
-  if(wq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>webAnswer(wq,chat)).then(done,done);return}
+  if(wq&&!ph&&!media.length&&online()&&window.NovaNative&&NovaNative.call){lastTopic=wq;chain=chain.then(()=>webAnswer(wq,chat)).then(done,done);return}
   const c=command(q);
   if(c){done();return reply(c.text,c.link)}
   if((ph||media.length)&&!online()&&!(ph&&!media.length&&offlineVision())){
     waitingMedia.push({snap:chat.slice(),img:ph,chat});
     done();return reply('[happy] Got it, I saved your '+(media.length?'video/recording':'picture')+'. There is no internet right now, so I cannot look at it yet. I will look at it by myself as soon as you are online again.',null,chat);
   }
-  if(!hasAI()&&online()&&!ph&&!media.length&&q.length>2&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>webAnswer(q,chat)).then(done,done);return}
+  if(!hasAI()&&online()&&!ph&&!media.length&&q.length>2&&window.NovaNative&&NovaNative.call){chain=chain.then(()=>webAnswer(topicQ(q),chat)).then(done,done);return}
   /* Messages sent while Nova is still answering wait in line, so you can keep typing. */
   chain=chain.then(async()=>{
     const t=++turn;$('status').textContent='Thinking…';const th=thinkBubble();
@@ -1580,9 +1600,24 @@ async function send(q){
   }).then(done,done);
 }
 
+function liveLog(role,text){
+  const L=$('liveLog');if(!L||!text)return;
+  L.querySelectorAll('.part').forEach(x=>x.remove());
+  const p=document.createElement('p');p.className=role;p.textContent=(role==='you'?'You: ':'Nova: ')+text;L.append(p);
+  while(L.children.length>6)L.firstChild.remove();
+  L.scrollTop=1e9;
+}
+function livePart(t){
+  const L=$('liveLog');if(!L||$('live').hidden||!t)return;
+  let p=L.querySelector('.part');if(!p){p=document.createElement('p');p.className='you part';L.append(p)}
+  p.textContent='You: '+t+' …';L.scrollTop=1e9;
+}
+window.__novaPartial=t=>livePart(t);
+window.__novaBgNote=m=>{$('cap').textContent=m};
 function say(text){
   $('cap').textContent=text;
   const live=!$('live').hidden;
+  if(live)liveLog('nova',text);
   if(!synth||!(live||$('speak').checked)){resume();return}
   synth.cancel();stopRec();
   $('status').textContent='Speaking…';
@@ -1590,7 +1625,7 @@ function say(text){
 }
 /* Voice styles change pitch and speed, so there are always several voices to pick from, even if the phone has only one. */
 const VSTYLES={natural:[1,1],deep:[.6,.92],soft:[1.1,.85],bright:[1.35,1.05],child:[1.7,1.1],fast:[1,1.35],slow:[1,.75]};
-function speakText(text,done){
+function speakText(text,done,noBarge){
   try{window.NovaNative&&NovaNative.audioRestore&&NovaNative.audioRestore()}catch(e){}
   const u=makeUtt(text);
   u.lang=$('lang').value;
@@ -1598,8 +1633,39 @@ function speakText(text,done){
   if(v){u.voice=v;u.lang=v.lang}
   const st=VSTYLES[$('vstyle').value]||VSTYLES.natural,cl=(x,a,b)=>Math.min(b,Math.max(a,x));
   u.pitch=cl(st[0]*(+$('vpitch').value||1),0.1,2);u.rate=cl(st[1]*(+$('vrate').value||1),0.3,3);u.volume=cl(+$('vvol').value||1,0,1);
-  u.onend=u.onerror=done;
+  curU=u;
+  u.onend=u.onerror=()=>{bargeStop();if(u._off)return;done&&done()};
   synth.speak(u);
+  if(!noBarge)bargeStart();
+}
+/* Live chat: if you start talking while Nova is talking, Nova stops and asks what you were saying */
+let curU=null,bargeTok=null;
+const bargeOn=()=>getPref('barge','1')==='1';
+function bargeStop(){const k=bargeTok;bargeTok=null;try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}}
+async function bargeStart(){
+  bargeStop();
+  if(!bargeOn()||$('live').hidden||appHidden()||!canRec())return;
+  const k={};bargeTok=k;
+  try{
+    const m=await micOpen();
+    if(bargeTok!==k)return;
+    let n=0,base=0,hot=0;
+    k.fn=e=>{
+      const d=e.inputBuffer.getChannelData(0);let s=0,c=0;for(let i=0;i<d.length;i+=2){s+=d[i]*d[i];c++}
+      const r=Math.sqrt(s/c);n++;
+      if(n<=8){base=Math.max(base,r);return}   /* the first moments are Nova's own voice coming back into the microphone */
+      hot=r>Math.max(0.05,base*2.6)?hot+1:Math.max(0,hot-1);
+      if(hot>=6){bargeStop();interrupted()}
+    };
+    m.cb=k.fn;
+  }catch(e){}
+}
+function interrupted(){
+  if(curU)curU._off=true;
+  try{synth.cancel()}catch(e){}
+  const bn=$('lang').value.startsWith('bn'),q=bn?'জি, বলুন। আপনি কী বলছিলেন?':'Yes, go ahead. What were you saying?';
+  $('cap').textContent=q;liveLog('nova',q);
+  speakText(q,resume,true);
 }
 
 /* voice: mode = dictate | live | wake */
@@ -1608,7 +1674,7 @@ function stopRec(){if(rec){rec.onend=null;rec.abort();rec=null}$('mic').classLis
 window.__novaHeard=t=>{if($('live').hidden)return;$('orb').style.scale=1;liveHear(t,false)};
 window.__novaBgFail=msg=>{try{NovaNative.bgListenStop()}catch(e){};bgBroken=true;$('cap').textContent=msg;if(!$('live').hidden)setTimeout(resume,300)};
 let bgBroken=false;
-function bgListen(){try{return !bgBroken&&!!(window.NovaNative&&NovaNative.bgListenStart&&NovaNative.bgListenStart())}catch(e){return false}}
+function bgListen(){try{if(bgBroken||!window.NovaNative)return false;return !!(NovaNative.bgListenStartL?NovaNative.bgListenStartL($('lang').value):NovaNative.bgListenStart&&NovaNative.bgListenStart())}catch(e){return false}}
 function listen(m){
   stopRec();mode=m;
   if(m==='live'&&appHidden()&&bgListen()){$('status').textContent='Listening…';return}
@@ -1630,6 +1696,7 @@ function listen(m){
     else if(mode==='live'){$('orb').style.scale=1;liveHear(t,alt.low)}
     else{const w=t.match(/(হেই|হে|hey|hay|ok|okay)[ ,]*(nova|নোভা)[ ,।.!?]*/i);if(w){openLive();const rest=t.slice(w.index+w[0].length).trim();if(rest.length>1)setTimeout(()=>send(rest),1300)}}
   };
+  if(m==='live'){if(rec instanceof NativeSR)rec.interim=true;rec.oninterim=livePart}
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
   rec.onspeechend=()=>$('orb').style.scale=1;
   rec.onerror=e=>{if(e.error==='not-allowed'){failed=true;alertMsg('Microphone access was blocked. Try opening the file in your browser.')}
@@ -1651,6 +1718,7 @@ function listen(m){
 let liveFrag='',liveFragT=null,liveLow=0;
 function liveHear(t,low){
   clearTimeout(liveFragT);
+  if(t&&!(smartStt()&&low&&liveLow<1))liveLog('you',t);   /* what you said shows as text first, then goes to the AI */
   if(!smartStt()){send(t);return}
   if(low&&liveLow<1){liveLow++;liveFrag='';$('cap').textContent='I am not sure I heard that right: "'+t+'"';say('Sorry, I did not catch that clearly. Could you say it again?');return}
   liveLow=0;
@@ -1678,7 +1746,7 @@ window.__novaLive=a=>{
   else if(a==='screen_off'){screenNative=false;$('scr').classList.remove('on')}
   else if(a==='need_overlay')$('cap').textContent='To get the floating bubble, allow "Display over other apps" for Nova, then come back.';
 };
-function openLive(){$('live').hidden=false;muted=false;$('mute').classList.remove('on');
+function openLive(){$('live').hidden=false;try{$('liveLog').innerHTML=''}catch(e){}muted=false;$('mute').classList.remove('on');
   try{
     if(window.NovaNative&&NovaNative.liveStart){
       NovaNative.liveStart();liveSync();
@@ -1700,8 +1768,8 @@ $('scr').onclick=()=>{
   share($('scr'),()=>navigator.mediaDevices.getDisplayMedia({video:true}));
 };
 $('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);liveSync();muted?(stopRec(),micClose(),$('status').textContent='Muted'):listen('live')};
-$('orb').onclick=()=>{turn++;busy=false;synth?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
-$('end').onclick=()=>{try{NovaNative.bgListenStop()}catch(e){}$('live').hidden=true;clearInterval(livePoll);livePoll=null;stopRec();micClose();stopStream();synth?.cancel();mode='';
+$('orb').onclick=()=>{bargeStop();turn++;busy=false;synth?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
+$('end').onclick=()=>{bargeStop();try{NovaNative.bgListenStop()}catch(e){}$('live').hidden=true;clearInterval(livePoll);livePoll=null;stopRec();micClose();stopStream();synth?.cancel();mode='';
   try{if(screenNative)NovaNative.screenStop();window.NovaNative&&NovaNative.liveStop&&NovaNative.liveStop()}catch(e){}
   screenNative=false;$('scr').classList.remove('on');resume()};
 $('liveBtn').onclick=()=>$('txt').value.trim()||files.length?send():openLive();
@@ -1945,6 +2013,7 @@ window.__novaWake=cmd=>{
   if(cmd.length>1)setTimeout(()=>send(cmd),1300);
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
+$('barge').checked=bargeOn();$('barge').onchange=()=>setPref('barge',$('barge').checked?'1':'0');
 $('smartstt').checked=smartStt();$('smartstt').onchange=()=>setPref('smartstt',$('smartstt').checked?'1':'0');
 $('sttlang').value=getPref('sttlang','auto');$('sttlang').onchange=()=>setPref('sttlang',$('sttlang').value);
 $('vocab').value=getPref('vocab','');$('vocab').oninput=()=>setPref('vocab',$('vocab').value);

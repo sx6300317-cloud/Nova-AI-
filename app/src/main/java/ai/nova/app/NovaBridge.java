@@ -1169,14 +1169,22 @@ public class NovaBridge {
 
     private BgListen bg;
 
+    private BgSr bgSr;
+
+    /** Starts background listening. With a Groq key: own microphone + Whisper. Without any key: the phone's recogniser inside the service. */
     @JavascriptInterface
-    public boolean bgListenStart() {
+    public boolean bgListenStartL(String lang) {
         if (bg == null) bg = new BgListen(act.getApplicationContext(), this);
-        return bg.start();
+        if (bg.canRun()) { if (bgSr != null) bgSr.stop(); return bg.start(); }
+        if (bgSr == null) bgSr = new BgSr(act.getApplicationContext(), this);
+        return bgSr.start(lang);
     }
 
     @JavascriptInterface
-    public void bgListenStop() { if (bg != null) bg.stop(); }
+    public boolean bgListenStart() { return bgListenStartL("en-US"); }
+
+    @JavascriptInterface
+    public void bgListenStop() { if (bg != null) bg.stop(); if (bgSr != null) bgSr.stop(); }
 
     /** False while the app is behind another app (the floating bubble is showing). */
     @JavascriptInterface

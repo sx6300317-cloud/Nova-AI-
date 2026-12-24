@@ -126,6 +126,7 @@ public class LiveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && "ai.nova.app.END".equals(intent.getAction())) { endAll(); return START_NOT_STICKY; }
         try {
             Notification n = buildNotification();
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -145,6 +146,7 @@ public class LiveService extends Service {
     @Override
     public void onDestroy() {
         stopCapture(false);
+        BgSr.stopAll();
         removeBar();
         removeOrb();
         if (inst == this) inst = null;
@@ -161,6 +163,11 @@ public class LiveService extends Service {
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        Intent endI = new Intent(this, LiveService.class).setAction("ai.nova.app.END");
+        PendingIntent endP = Build.VERSION.SDK_INT >= 26
+                ? PendingIntent.getForegroundService(this, 1, endI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+                : PendingIntent.getService(this, 1, endI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        b.addAction(new Notification.Action.Builder(null, "End", endP).build());
         b.setContentTitle("Nova live is on").setContentText(sharing ? "Sharing your screen" : "Tap to open Nova")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(pi).setOngoing(true);
         return b.build();
@@ -260,8 +267,8 @@ public class LiveService extends Service {
         t.setTextColor(Color.BLACK);
         t.setBackground(circle(on ? Color.rgb(190, 235, 205) : Color.WHITE));
         t.setElevation(dp(4));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        lp.setMargins(dp(5), 0, dp(5), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(46));
+        lp.setMargins(dp(3), 0, dp(3), 0);
         t.setLayoutParams(lp);
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { act(action); }
@@ -279,14 +286,14 @@ public class LiveService extends Service {
         row.addView(button("🖥", "screen", sharing));
         TextView pill = new TextView(this);
         pill.setText(muted ? "Muted" : "Nova live");
-        pill.setTextSize(14);
+        pill.setTextSize(13);
         pill.setGravity(Gravity.CENTER);
         pill.setTextColor(Color.rgb(30, 60, 120));
         GradientDrawable pg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{Color.WHITE, Color.rgb(176, 205, 255)});
         pg.setCornerRadius(dp(26));
         pill.setBackground(pg);
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(110), dp(52));
-        pl.setMargins(dp(5), 0, dp(5), 0);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(dp(84), dp(46));
+        pl.setMargins(dp(3), 0, dp(3), 0);
         pill.setLayoutParams(pl);
         row.addView(pill);
         row.addView(button(muted ? "🔇" : "🎙", "mute", muted));
@@ -309,14 +316,28 @@ public class LiveService extends Service {
             if (sharing) stopCapture(true); else openApp(true);
             return;
         }
-        if ("end".equals(a)) {
-            emit("end");
-            final MainActivity m = MainActivity.current;
-            if (m != null) m.runOnUiThread(new Runnable() { @Override public void run() { m.endLiveAndClose(); } });
-            stopSelf();
-            return;
-        }
+        if ("end".equals(a)) { endAll(); return; }
         emit(a);
+    }
+
+    /** The X: stop listening, remove the bubble, close Nova's screen and stop the process so nothing keeps running. */
+    private void endAll() {
+        emit("end");
+        BgSr.stopAll();
+        try { removeBar(); removeOrb(); } catch (Exception ignored) { }
+        final MainActivity m = MainActivity.current;
+        if (m != null) {
+            try { m.runOnUiThread(new Runnable() { @Override public void run() { try { m.endLiveAndClose(); } catch (Exception ignored) { } } }); } catch (Exception ignored) { }
+        }
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) for (android.app.ActivityManager.AppTask t : am.getAppTasks()) t.finishAndRemoveTask();
+        } catch (Exception ignored) { }
+        try { stopForeground(true); } catch (Exception ignored) { }
+        stopSelf();
+        main.postDelayed(new Runnable() {
+            @Override public void run() { android.os.Process.killProcess(android.os.Process.myPid()); }
+        }, 900);
     }
 
     private void openApp(boolean askScreen) {
