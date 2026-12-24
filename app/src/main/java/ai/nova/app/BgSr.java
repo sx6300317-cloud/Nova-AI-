@@ -30,8 +30,8 @@ final class BgSr {
     private boolean run = false, paused = false, listening = false;
     private int fails = 0, gen = 0;
     private String lang = "en-US";
-    private final int[] streams = {AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION, 10};
-    private final boolean[] changed = new boolean[3];
+    private final int[] streams = {AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_ALARM, 10};
+    private final boolean[] changed = new boolean[5];
     private boolean beepMuted = false;
 
     BgSr(Context c, NovaBridge b) { ctx = c; bridge = b; cur = this; }
@@ -115,7 +115,7 @@ final class BgSr {
                     }
                     long wait = (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) ? 150
                             : Math.min(6000, 500L * fails);
-                    if (fails == 6) bridge.js("window.__novaBgNote&&window.__novaBgNote('The phone is having trouble listening. Trying again…')");
+                    if (fails >= 3 && fails % 3 == 0) bridge.js("window.__novaBgNote&&window.__novaBgNote('Listening problem (code " + e + "). Trying again…')");
                     round(wait);
                 }
                 @Override public void onResults(Bundle r) {

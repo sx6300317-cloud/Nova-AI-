@@ -113,6 +113,12 @@ final class BgListen {
             JSONObject j = new JSONObject().put("wav", Base64.encodeToString(wav, Base64.NO_WRAP)).put("lang", "");
             int[] code = new int[1];
             String r = bridge.transcribeRaw(j.toString(), code);
+            if (code[0] == 401 || code[0] == 403) {
+                bridge.groqBad = true;
+                stop();
+                bridge.js("window.__novaBgSwitch&&window.__novaBgSwitch()");
+                return;
+            }
             String text = code[0] == 200 ? new JSONObject(r).optString("text", "").trim() : "";
             if (text.isEmpty() || (ms < 2200 && text.matches("(?i)^\\W*(thank you\\.?|thanks for watching\\.?|you|bye\\.?|ধন্যবাদ\\.?)\\W*$"))) {
                 paused = false;   // nothing real was said: keep listening

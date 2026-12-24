@@ -1178,12 +1178,13 @@ public class NovaBridge {
     private BgListen bg;
 
     private BgSr bgSr;
+    volatile boolean groqBad = false;   // the Groq key was refused: listen with the phone's own recogniser instead
 
     /** Starts background listening. With a Groq key: own microphone + Whisper. Without any key: the phone's recogniser inside the service. */
     @JavascriptInterface
     public boolean bgListenStartL(String lang) {
         if (bg == null) bg = new BgListen(act.getApplicationContext(), this);
-        if (bg.canRun()) { if (bgSr != null) bgSr.stop(); return bg.start(); }
+        if (!groqBad && bg.canRun()) { if (bgSr != null) bgSr.stop(); return bg.start(); }
         if (bgSr == null) bgSr = new BgSr(act.getApplicationContext(), this);
         return bgSr.start(lang);
     }

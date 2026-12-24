@@ -1623,6 +1623,13 @@ function livePart(t){
 }
 window.__novaPartial=t=>livePart(t);
 window.__novaBgNote=m=>{$('cap').textContent=m};
+window.__novaBgSwitch=()=>{$('cap').textContent='The key was refused, listening with the phone itself.';bgBroken=false;if(!$('live').hidden&&!muted)setTimeout(()=>listen('live'),300)};
+/* Watchdog: if live chat is open but nothing is listening, speaking or thinking, start listening again */
+setInterval(()=>{try{
+  if($('live').hidden||muted||rec||busy||(synth&&synth.speaking)){window.__idleSince=0;return}
+  if(Date.now()-(window.__idleSince=window.__idleSince||Date.now())<4000)return;
+  window.__idleSince=0;listen('live')
+}catch(e){}},2500);
 function say(text){
   $('cap').textContent=text;
   const live=!$('live').hidden;
@@ -1650,10 +1657,12 @@ function speakText(text,done,noBarge){
 /* Live chat: if you start talking while Nova is talking, Nova stops and asks what you were saying */
 let curU=null,bargeTok=null;
 const bargeOn=()=>getPref('barge','1')==='1';
-function bargeStop(){const k=bargeTok;bargeTok=null;try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}}
+function bargeStop(){const k=bargeTok;bargeTok=null;try{if(k&&MIC&&MIC.cb===k.fn)MIC.cb=null}catch(e){}
+  /* the phone recogniser cannot hear while this page also holds the microphone: let go of it unless the page recorder is the one in use */
+  if(k){try{if(pickSR('live')!==RecSR)micClose()}catch(e){}}}
 async function bargeStart(){
   bargeStop();
-  if(!bargeOn()||$('live').hidden||appHidden()||!canRec())return;
+  if(!bargeOn()||$('live').hidden||appHidden()||!canRec()||pickSR('live')!==RecSR)return;
   const k={};bargeTok=k;
   try{
     const m=await micOpen();
