@@ -4,13 +4,8 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.AudioRecord;
-import android.media.MediaRecorder;
-import android.os.ParcelFileDescriptor;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -71,7 +66,6 @@ public class NovaBridge {
     private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION,
             AudioManager.STREAM_ALARM, 10 };
     private final boolean[] beepChanged = new boolean[5];
-    private final int[] beepVol = {-1, -1, -1, -1, -1};
     private boolean beepMuted = false;
     private final Runnable unmuteTask = new Runnable() {
         @Override public void run() { setBeepMuted(false); }
@@ -510,19 +504,10 @@ public class NovaBridge {
             try {
                 if (mute) {
                     beepChanged[i] = !am.isStreamMute(beepStreams[i]); // never touch a stream the user muted
-                    beepVol[i] = -1;
-                    if (beepChanged[i]) {
-                        am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_MUTE, 0);
-                        if (!am.isStreamMute(beepStreams[i])) {   // some phones ignore "mute": set the volume to zero instead
-                            beepVol[i] = am.getStreamVolume(beepStreams[i]);
-                            am.setStreamVolume(beepStreams[i], 0, 0);
-                        }
-                    }
+                    if (beepChanged[i]) am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_MUTE, 0);
                 } else if (beepChanged[i]) {
-                    if (beepVol[i] >= 0) am.setStreamVolume(beepStreams[i], beepVol[i], 0);
-                    else am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_UNMUTE, 0);
+                    am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_UNMUTE, 0);
                     beepChanged[i] = false;
-                    beepVol[i] = -1;
                 }
             } catch (Exception ignored) {
                 beepChanged[i] = false; // some phones refuse (Do Not Disturb); the beep may still play there
@@ -578,61 +563,6 @@ public class NovaBridge {
         });
     }
 
-    // Android 13+: the recogniser is fed from our own recorder through a pipe, so it does not open the microphone itself
-    // (and does not play its start/stop beep). If the phone refuses, the normal way is used.
-    private volatile boolean pipeRun = false;
-    private ParcelFileDescriptor pipeRead, pipeWrite;
-    private boolean quietBroken = false, usedPipe = false;
-    private long sttStarted = 0;
-
-    private void closePipe() {
-        pipeRun = false;
-        try { if (pipeWrite != null) pipeWrite.close(); } catch (Exception ignored) { }
-        try { if (pipeRead != null) pipeRead.close(); } catch (Exception ignored) { }
-        pipeRead = pipeWrite = null;
-    }
-
-    private boolean openPipe(Intent i) {
-        if (Build.VERSION.SDK_INT < 33 || quietBroken) return false;
-        try {
-            ParcelFileDescriptor[] pp = ParcelFileDescriptor.createPipe();
-            pipeRead = pp[0]; pipeWrite = pp[1];
-            final ParcelFileDescriptor w = pipeWrite;
-            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipeRead);
-            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
-            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
-            i.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000);
-            pipeRun = true;
-            new Thread(new Runnable() {
-                @Override public void run() {
-                    AudioRecord ar = null;
-                    java.io.OutputStream os = null;
-                    try {
-                        int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                        ar = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO,
-                                AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 8192));
-                        if (ar.getState() != AudioRecord.STATE_INITIALIZED) return;
-                        os = new ParcelFileDescriptor.AutoCloseOutputStream(w);
-                        ar.startRecording();
-                        byte[] b = new byte[3200];
-                        while (pipeRun) {
-                            int n = ar.read(b, 0, b.length);
-                            if (n > 0) os.write(b, 0, n);
-                        }
-                    } catch (Exception ignored) {
-                    } finally {
-                        try { if (ar != null) { ar.stop(); ar.release(); } } catch (Exception ignored) { }
-                        try { if (os != null) os.close(); } catch (Exception ignored) { }
-                    }
-                }
-            }, "nova-pipe").start();
-            return true;
-        } catch (Exception e) {
-            closePipe();
-            return false;
-        }
-    }
-
     private void startStt(String lang, final boolean partial, boolean offline) {
         stopStt(false);
         if (!SpeechRecognizer.isRecognitionAvailable(act)) {
@@ -674,7 +604,6 @@ public class NovaBridge {
                 if (gen != sttGen) return;
                 ArrayList<String> list = results == null ? null
                         : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                closePipe();
                 unmuteSoon();
                 float[] cs = results == null ? null : results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
                 if (cs != null && cs.length > 0) stt("conf", String.valueOf(cs[0]));
@@ -701,10 +630,6 @@ public class NovaBridge {
                     default:
                         code = "aborted";
                 }
-                if (usedPipe && (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_CLIENT
-                        || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == 12 || error == 13
-                        || (error == SpeechRecognizer.ERROR_NO_MATCH && System.currentTimeMillis() - sttStarted < 700))) quietBroken = true;
-                closePipe();
                 unmuteSoon();
                 stt("error", code);
                 stt("end", "");
@@ -719,8 +644,6 @@ public class NovaBridge {
         // Wait a little longer before deciding you finished talking, so short pauses do not cut you off.
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, partial ? 3000L : 1800L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
-        usedPipe = openPipe(i);
-        sttStarted = System.currentTimeMillis();
         recognizer.startListening(i);
     }
 
@@ -728,7 +651,6 @@ public class NovaBridge {
     void stopStt(boolean notify) {
         boolean wasActive = recognizer != null;
         sttGen++;
-        closePipe();
         if (recognizer != null) {
             try { recognizer.cancel(); } catch (Exception ignored) { }
             try { recognizer.destroy(); } catch (Exception ignored) { }
