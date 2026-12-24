@@ -66,6 +66,7 @@ public class NovaBridge {
     private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION,
             AudioManager.STREAM_ALARM, 10 };
     private final boolean[] beepChanged = new boolean[5];
+    private final int[] beepVol = {-1, -1, -1, -1, -1};
     private boolean beepMuted = false;
     private final Runnable unmuteTask = new Runnable() {
         @Override public void run() { setBeepMuted(false); }
@@ -504,10 +505,19 @@ public class NovaBridge {
             try {
                 if (mute) {
                     beepChanged[i] = !am.isStreamMute(beepStreams[i]); // never touch a stream the user muted
-                    if (beepChanged[i]) am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_MUTE, 0);
+                    beepVol[i] = -1;
+                    if (beepChanged[i]) {
+                        am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_MUTE, 0);
+                        if (!am.isStreamMute(beepStreams[i])) {   // some phones ignore "mute": set the volume to zero instead
+                            beepVol[i] = am.getStreamVolume(beepStreams[i]);
+                            am.setStreamVolume(beepStreams[i], 0, 0);
+                        }
+                    }
                 } else if (beepChanged[i]) {
-                    am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_UNMUTE, 0);
+                    if (beepVol[i] >= 0) am.setStreamVolume(beepStreams[i], beepVol[i], 0);
+                    else am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_UNMUTE, 0);
                     beepChanged[i] = false;
+                    beepVol[i] = -1;
                 }
             } catch (Exception ignored) {
                 beepChanged[i] = false; // some phones refuse (Do Not Disturb); the beep may still play there

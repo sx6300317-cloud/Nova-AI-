@@ -207,6 +207,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <p id="status" aria-live="polite">Listening…</p>
 <div class="orb face main" id="orb" role="button" aria-label="Interrupt and speak"></div>
 <p id="cap">Start talking. Tap the orb to interrupt.</p>
+<div id="srmode" style="font-size:12px;opacity:.7;text-align:center"></div>
 <div id="liveLog" aria-live="polite"></div>
 <video id="vid" autoplay playsinline muted hidden></video>
 <div class="row">
@@ -1718,7 +1719,7 @@ function listen(m){
     else if(mode==='live'){$('orb').style.scale=1;liveHear(t,alt.low)}
     else{const w=t.match(/(হেই|হে|hey|hay|ok|okay)[ ,]*(nova|নোভা)[ ,।.!?]*/i);if(w){openLive();const rest=t.slice(w.index+w[0].length).trim();if(rest.length>1)setTimeout(()=>send(rest),1300)}}
   };
-  if(m==='live')rec.oninterim=livePart
+  if(m==='live'){rec.oninterim=livePart;const e=$('srmode');if(e)e.textContent=rec instanceof RecSR?'🎙 Silent listening (no beeps)':'🎙 Phone listening (may beep). For silent listening add a working Gemini or Groq key in Settings.'}
   rec.onspeechstart=()=>$('orb').style.scale=1.15;
   rec.onspeechend=()=>$('orb').style.scale=1;
   rec.onerror=e=>{if(e.error==='not-allowed'){failed=true;alertMsg('Microphone access was blocked. Try opening the file in your browser.')}
