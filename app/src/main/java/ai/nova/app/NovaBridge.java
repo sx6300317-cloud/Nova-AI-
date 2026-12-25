@@ -1337,6 +1337,14 @@ public class NovaBridge {
                     String num = numberFor(who);
                     if ("ERR:perm".equals(num)) return num;
                     boolean found = num != null;
+                    if (app.contains("whats") && !found && NovaAccess.enabled(act)) {   // not in the contacts: do it by hand in WhatsApp
+                        Intent wa = act.getPackageManager().getLaunchIntentForPackage("com.whatsapp");
+                        if (wa != null && NovaAccess.startTask("msg", who, text)) {
+                            wa.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            act.getApplicationContext().startActivity(wa);
+                            return "OK:" + who + "|steps";
+                        }
+                    }
                     if (app.contains("whats")) {
                         String d = found ? whatsDigits(num) : "";
                         i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + d + (text.isEmpty() ? "" : "?text=" + java.net.URLEncoder.encode(text, "UTF-8"))));
@@ -1357,6 +1365,14 @@ public class NovaBridge {
                     String who = p[0].trim();
                     boolean video = p.length > 1 && p[1].contains("video");
                     String num = numberFor(who);
+                    if (num == null && NovaAccess.enabled(act)) {
+                        Intent wa = act.getPackageManager().getLaunchIntentForPackage("com.whatsapp");
+                        if (wa != null && NovaAccess.startTask(video ? "video" : "voice", who, "")) {
+                            wa.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            act.getApplicationContext().startActivity(wa);
+                            return "OK:" + who + "|steps";
+                        }
+                    }
                     if ("ERR:perm".equals(num)) return num;
                     if (num == null) return "ERR:nocontact";
                     i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + whatsDigits(num)));

@@ -1396,6 +1396,7 @@ function runTool(kind,arg){
   if(r==='ERR:perm')return{ok:false,msg:'Allow the Contacts permission on the popup, then say it again.'};
   if(r==='ERR:nocontact')return{ok:false,msg:'I could not find "'+arg+'" in your contacts.'};
   if(kind==='message'&&r.startsWith('OK:?'))return{ok:true,msg:'"'+r.slice(4)+'" is not in your contacts. Message opened; choose the person and press send.'};
+  if((kind==='message'||kind==='wacall')&&/\|steps$/.test(r))return{ok:true,msg:'Opening WhatsApp, searching for '+r.slice(3).replace('|steps','')+', then '+(kind==='wacall'?'calling':'sending your message')+' step by step…'};
   if(kind==='wacall'&&/\|auto$/.test(r))return{ok:true,msg:'Calling '+r.slice(3).replace('|auto','')+' on WhatsApp…'};
   if(kind==='wacall'&&/\|manual$/.test(r))return{ok:true,msg:'WhatsApp is open for '+r.slice(3).replace('|manual','')+'. Tap the call button. To call by itself, turn on "Nova auto-send" in Settings > Accessibility.'};
   if(kind==='message'&&/\|auto$/.test(r))return{ok:true,msg:'WhatsApp opened for '+r.slice(3).replace('|auto','')+'. Sending "'+(arg.split('|')[1]||'')+'" now…'};
