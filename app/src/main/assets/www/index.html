@@ -1744,8 +1744,8 @@ async function bargeStart(){
       const d=e.inputBuffer.getChannelData(0);let s=0,c=0;for(let i=0;i<d.length;i+=2){s+=d[i]*d[i];c++}
       const r=Math.sqrt(s/c);n++;
       if(n<=8){base=Math.max(base,r);return}   /* the first moments are Nova's own voice coming back into the microphone */
-      hot=r>Math.max(0.05,base*2.6)?hot+1:Math.max(0,hot-1);
-      if(hot>=6){bargeStop();interrupted()}
+      hot=r>Math.max(0.02,base*1.8)?hot+1:Math.max(0,hot-1);
+      if(hot>=4){bargeStop();interrupted()}
     };
     m.cb=k.fn;
   }catch(e){}
@@ -1808,6 +1808,11 @@ function listen(m){
 let liveFrag='',liveFragT=null,liveLow=0;
 function liveHear(t,low){
   clearTimeout(liveFragT);
+  if(/^\s*(?:(?:hey |ok |okay )?nova[,.]?\s*)?(?:wait|hold on|one (?:second|moment)|just a (?:second|moment)|stop|ওয়েট|দাঁড়াও|দাড়াও|একটু দাঁড়াও|একটু অপেক্ষা করো|থামো|চুপ|এক সেকেন্ড)[\s.!,।]*$/i.test(t||'')){
+    try{synth.cancel()}catch(e){}
+    const bn=/[\u0980-\u09FF]/.test(t),a=bn?'ঠিক আছে, আমি অপেক্ষা করছি। বলো।':'Okay, I am waiting. Go ahead.';
+    liveLog('you',t);say(a);return;
+  }
   if(t&&!(smartStt()&&low&&liveLow<1))liveLog('you',t);   /* what you said shows as text first, then goes to the AI */
   if(!smartStt()){send(t);return}
   if(low&&liveLow<1){liveLow++;liveFrag='';$('cap').textContent='I am not sure I heard that right: "'+t+'"';say('Sorry, I did not catch that clearly. Could you say it again?');return}
