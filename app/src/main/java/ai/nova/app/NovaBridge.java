@@ -64,8 +64,9 @@ public class NovaBridge {
     private final Handler ui = new Handler(Looper.getMainLooper());
     // STREAM_ACCESSIBILITY = 10 (some voice services play their earcon there)
     private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION,
-            AudioManager.STREAM_ALARM, 10 };
-    private final boolean[] beepChanged = new boolean[5];
+            AudioManager.STREAM_ALARM, 10, 11, AudioManager.STREAM_VOICE_CALL, AudioManager.STREAM_DTMF };
+    private final boolean[] beepChanged = new boolean[8];
+    private boolean onDeviceBroken = false, usingOnDevice = false;
     private boolean beepMuted = false;
     private final Runnable unmuteTask = new Runnable() {
         @Override public void run() { setBeepMuted(false); }
@@ -579,7 +580,20 @@ public class NovaBridge {
         final int gen = ++sttGen;
         ui.removeCallbacks(unmuteTask);
         setBeepMuted(true);
-        recognizer = SpeechRecognizer.createSpeechRecognizer(act);
+        usingOnDevice = false;
+        // The phone's on-device recogniser (Android 12+) works without internet; fall back to the normal one if it is not ready
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !onDeviceBroken) {
+            try {
+                if (SpeechRecognizer.isOnDeviceRecognitionAvailable(act)) {
+                    recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(act);
+                    usingOnDevice = true;
+                }
+            } catch (Exception e) { recognizer = null; usingOnDevice = false; }
+        }
+        if (recognizer == null) recognizer = SpeechRecognizer.createSpeechRecognizer(act);
+        final boolean onDev = usingOnDevice;
+        final String lang0 = lang;
+        final boolean offline0 = offline;
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { }
             @Override public void onBeginningOfSpeech() { if (gen == sttGen) stt("speechstart", ""); }
@@ -613,6 +627,12 @@ public class NovaBridge {
 
             @Override public void onError(int error) {
                 if (gen != sttGen) return;
+                if (onDev && (error == 12 || error == 13 || error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER
+                        || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_AUDIO)) {
+                    onDeviceBroken = true;     // no language pack or not usable: use the normal recogniser from now on
+                    startStt(lang0, partial, offline0);
+                    return;
+                }
                 String code;
                 switch (error) {
                     case SpeechRecognizer.ERROR_NO_MATCH:
