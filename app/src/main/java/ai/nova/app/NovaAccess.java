@@ -135,18 +135,22 @@ public class NovaAccess extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent ev) {
         if (System.currentTimeMillis() > armedUntil) return;
         CharSequence pk = ev.getPackageName();
-        if (pk == null || !pk.toString().startsWith("com.whatsapp")) return;
+        if (pk == null) return;
+        if ("install".equals(mode)) { if (!pk.toString().equals("com.android.vending")) return; }
+        else if (!pk.toString().startsWith("com.whatsapp")) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         try {
-            AccessibilityNodeInfo send = "confirm".equals(mode) ? findText(root, new String[]{"Call", "CALL", "কল করুন", "কল"})
+            AccessibilityNodeInfo send = "install".equals(mode) ? findText(root, new String[]{"Install", "ইনস্টল", "Update"})
+                    : "confirm".equals(mode) ? findText(root, new String[]{"Call", "CALL", "কল করুন", "কল"})
                     : "voice".equals(mode) ? findDesc(root, new String[]{"Voice call", "Audio call", "ভয়েস কল"})
                     : "video".equals(mode) ? findDesc(root, new String[]{"Video call", "ভিডিও কল"}) : find(root);
             if (send != null) {
                 AccessibilityNodeInfo n = send;
                 while (n != null && !n.isClickable()) n = n.getParent();
                 if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    if ("voice".equals(mode) || "video".equals(mode)) { mode = "confirm"; armedUntil = System.currentTimeMillis() + 8000; }   // WhatsApp may ask once more
+                    if ("install".equals(mode)) armedUntil = 0;
+                    else if ("voice".equals(mode) || "video".equals(mode)) { mode = "confirm"; armedUntil = System.currentTimeMillis() + 8000; }   // WhatsApp may ask once more
                     else armedUntil = 0;
                 }
             }

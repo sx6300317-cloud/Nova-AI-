@@ -1212,6 +1212,8 @@ public class NovaBridge {
                     i = new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS); break;
                 case "overlay":
                     i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + pkg)); break;
+                case "popup":
+                    i = new Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", pkg); break;
                 case "autostart":
                     i = new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"); break;
                 default:
@@ -1220,6 +1222,20 @@ public class NovaBridge {
             act.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception e) {
             try { act.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+        }
+    }
+
+    @JavascriptInterface
+    public boolean autoReplyOn() { return NovaNotif.on(act); }
+
+    @JavascriptInterface
+    public boolean autoReplyReady() { return NovaNotif.listenerAllowed(act); }
+
+    @JavascriptInterface
+    public void autoReplySet(boolean on) {
+        NovaNotif.prefs(act).edit().putBoolean("autoreply", on).apply();
+        if (on && !NovaNotif.listenerAllowed(act)) {
+            try { act.startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
         }
     }
 
@@ -1355,6 +1371,14 @@ public class NovaBridge {
                 case "map":
                     i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + java.net.URLEncoder.encode(arg, "UTF-8")));
                     break;
+                case "playstore": {
+                    String q = java.net.URLEncoder.encode(arg, "UTF-8");
+                    i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://search?q=" + q + "&c=apps")).setPackage("com.android.vending");
+                    if (i.resolveActivity(act.getPackageManager()) == null)
+                        i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/search?q=" + q + "&c=apps"));
+                    else if (NovaAccess.enabled(act)) { NovaAccess.arm("install"); done = arg + "|auto"; }
+                    break;
+                }
                 case "torch": {
                     String s = arg.toLowerCase(Locale.ROOT);
                     boolean on = !(s.contains("off") || s.contains("বন্ধ"));

@@ -238,6 +238,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h1 style="flex:0">Settings</h1>
 <label>Language<select id="lang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="bn-BD">Bengali (বাংলা)</option><option value="hi-IN">Hindi (हिन्दी)</option><option value="ur-PK">Urdu (اردو)</option><option value="ar-SA">Arabic (العربية)</option><option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="pt-BR">Portuguese</option><option value="ru-RU">Russian</option><option value="tr-TR">Turkish</option><option value="id-ID">Indonesian</option><option value="ms-MY">Malay</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option><option value="mr-IN">Marathi</option><option value="gu-IN">Gujarati</option><option value="ne-NP">Nepali</option><option value="zh-CN">Chinese</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="it-IT">Italian</option><option value="th-TH">Thai</option><option value="vi-VN">Vietnamese</option><option value="fa-IR">Persian</option><option value="sw-KE">Swahili</option></select></label>
 <label><input type="checkbox" id="askShare"> Ask me before anything is sent outside this phone (free AI, web search). Everything else stays on the phone.</label>
+<label><input type="checkbox" id="autoRep"> WhatsApp auto-reply: when someone messages me on WhatsApp, Nova answers for me. The first reply says “I am Sifat's AI assistant, please talk to me until Sifat comes”. Later replies use a free online AI, so the message text is sent to it. Groups are never answered. Needs notification access.</label>
 <label><input type="checkbox" id="barge"> Interrupt Nova by speaking while it talks (live chat). Works best with earphones.</label>
 <label><input type="checkbox" id="smartstt"> Smart speech checks (beta): auto English/Bengali, ask to repeat unclear speech, wait for unfinished sentences. Leave off for the plain live chat.</label>
 <label>Speech recognition language<select id="sttlang"><option value="auto">Auto (English and Bengali)</option><option value="en">English only</option><option value="bn">Bengali only</option></select></label>
@@ -257,7 +258,8 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('notif')">2 Notifications</button>
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('battery')">3 Battery: unrestricted</button>
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('overlay')">4 Over other apps</button>
-<button type="button" style="margin:2px" onclick="NovaNative.openSetting('autostart')">5 Autostart (Xiaomi)</button></div>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('autostart')">5 Autostart (Xiaomi)</button>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('popup')">6 Pop-ups in background (Xiaomi): allow, so commands can open apps</button></div>
 <button id="accBtn" type="button">💬 Auto-send in WhatsApp (Accessibility)</button>
 <button id="vsetup" type="button">🎙 Voice setup</button>
 <label><input type="checkbox" id="vlock"> Only answer my voice (uses the voice saved in Voice setup)</label>
@@ -775,6 +777,19 @@ function command(q){
   const yt=q=>q.replace(/\b(a|an|some|the)\s+(song|video)\b/i,'').replace(/^(একটা|একটি)\s*/,'').replace(/(গান|song|video|ভিডিও)\s*$/i,m=>/song|video/i.test(m)?'':m).trim();
   if((o=q.trim().match(/^(?:open\s+)?youtube\s*(?:and|then)?\s*(?:search|play|find)\s+(?:for\s+)?(.+)$/i))||(o=q.trim().match(/^(?:search|play|find)\s+(.+?)\s+(?:on|in)\s+youtube$/i))||(o=q.trim().match(/^(?:ইউটিউব|ইউটিউবে|ইউটিউবে গিয়ে)\s*(?:ওপেন করে|খুলে|ওপেন করো)?\s*(.+?)\s*(?:সার্চ করো|সার্চ কর|খুঁজো|খুঁজে দাও|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))||(o=q.trim().match(/^(.+?)\s*ইউটিউবে\s*(?:সার্চ করো|খুঁজো|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))){
     const w=yt(o[1].trim());if(w&&window.NovaNative&&NovaNative.launch)return R('youtube',w)}
+  /* Play Store: ask first, then open the store, find the app and press Install */
+  {const sx=q.trim().replace(/[।.!?]+$/,'');let w;
+   if((w=sx.match(/^(?:(?:please|can you)\s+)?(?:install|download|get)\s+(?:the\s+)?(.+?)(?:\s+app)?\s+(?:from|on|in|using|via)\s+(?:the\s+)?play\s?store$/i))||(w=sx.match(/^(?:open\s+)?play\s?store\s+(?:and\s+)?(?:then\s+)?(?:install|download|get)\s+(?:the\s+)?(.+?)(?:\s+app)?$/i))||(w=sx.match(/^(?:প্লে\s?স্টোর(?:ে|\s+থেকে)?\s*)(.+?)\s*(?:অ্যাপ(?:টি)?\s*)?(?:ডাউনলোড|ইনস্টল)\s*(?:করো|কর|দাও|করে দাও)?$/))||(w=sx.match(/^(.+?)\s*(?:অ্যাপ(?:টি)?\s*)?(?:প্লে\s?স্টোর\s*(?:থেকে|এ|ে)?\s*)?(?:ডাউনলোড|ইনস্টল)\s*(?:করো|কর|দাও|করে দাও)$/))){
+     const app=w[1].trim();
+     if(app&&app.split(/\s+/).length<=4&&window.NovaNative&&NovaNative.launch){
+       const bn=/[\u0980-\u09FF]/.test(sx);
+       askYes(bn?'প্লে স্টোরে যাবে?':'Open Google Play?',bn?'Nova প্লে স্টোরে "'+app+'" খুঁজে ইনস্টল করতে চায়। অনুমতি দেবে?':'Nova wants to open Google Play, find "'+app+'" and install it. Allow?').then(ok=>{
+         const r=ok?runTool('playstore',app):{msg:bn?'ঠিক আছে, ইনস্টল করছি না।':'OK, I will not install it.'};
+         reply('[happy] '+r.msg);
+       });
+       return{text:bn?'[curious] প্লে স্টোরে যাওয়ার আগে তোমার অনুমতি চাইছি…':'[curious] I need your OK before I open Google Play…'};
+     }
+   }}
   /* "speak in Bengali" / "বাংলায় কথা বলো": switch the speaking language */
   {const LG=[['en-US','English',/english|ইংরেজি|ইংলিশ/i,'OK, I will speak only in English from now on.'],['bn-BD','Bengali',/bengali|bangla|বাংলা/i,'ঠিক আছে, এখন থেকে শুধু বাংলায় কথা বলব।'],['hi-IN','Hindi',/hindi|হিন্দি/i,'ठीक है, अब से मैं सिर्फ़ हिन्दी में बात करूँगा।'],['ur-PK','Urdu',/urdu|উর্দু/i,''],['ar-SA','Arabic',/arabic|আরবি/i,'حسنًا، سأتحدث بالعربية فقط من الآن.'],['es-ES','Spanish',/spanish|স্প্যানিশ/i,'Vale, a partir de ahora hablaré solo en español.'],['fr-FR','French',/french|ফরাসি/i,"D'accord, je ne parlerai plus qu'en français."],['de-DE','German',/german|জার্মান/i,'In Ordnung, ich spreche ab jetzt nur Deutsch.'],['pt-BR','Portuguese',/portuguese|পর্তুগিজ/i,''],['ru-RU','Russian',/russian|রুশ|রাশিয়ান/i,''],['tr-TR','Turkish',/turkish|তুর্কি/i,''],['id-ID','Indonesian',/indonesian|ইন্দোনেশিয়/i,''],['ms-MY','Malay',/malay|মালয়/i,''],['ta-IN','Tamil',/tamil|তামিল/i,''],['te-IN','Telugu',/telugu|তেলুগু/i,''],['mr-IN','Marathi',/marathi|মারাঠি/i,''],['gu-IN','Gujarati',/gujarati|গুজরাটি/i,''],['ne-NP','Nepali',/nepali|নেপালি/i,''],['zh-CN','Chinese',/chinese|চীনা|চাইনিজ/i,''],['ja-JP','Japanese',/japanese|জাপানি/i,''],['ko-KR','Korean',/korean|কোরিয়ান/i,''],['it-IT','Italian',/italian|ইতালিয়ান/i,''],['th-TH','Thai',/thai|থাই/i,''],['vi-VN','Vietnamese',/vietnamese|ভিয়েতনামী/i,''],['fa-IR','Persian',/persian|ফার্সি/i,''],['sw-KE','Swahili',/swahili|সোয়াহিলি/i,'']];
    const sl=q.trim().replace(/[।.!?]+$/,'');
@@ -931,6 +946,19 @@ window.__novaDone=(id,status,b64)=>{
   c({status,text:t});
 };
 /* Privacy: anything that leaves the phone for a third party (free AI, web search) needs your OK first */
+function askYes(title,msg){
+  return new Promise(ok=>{
+    const bn=/^bn/i.test(($('lang')||{}).value||'');
+    const d=document.createElement('div');
+    d.style.cssText='position:fixed;inset:0;z-index:99999;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px';
+    d.innerHTML='<div style="background:#1b1b22;color:#fff;border-radius:16px;padding:18px;max-width:420px;font:15px system-ui"><b></b><p></p><div style="display:flex;gap:8px"></div></div>';
+    d.querySelector('b').textContent=title;d.querySelector('p').textContent=msg;
+    const row=d.querySelector('div div');
+    const mk=(txt,v)=>{const b=document.createElement('button');b.textContent=txt;b.style.cssText='flex:1;padding:10px;border-radius:10px;border:0;background:#3b3b4a;color:#fff;font:inherit';b.onclick=()=>{d.remove();ok(v)};row.appendChild(b)};
+    mk(bn?'অনুমতি দিন':'Allow',true);mk(bn?'না':'No',false);
+    document.body.appendChild(d);
+  });
+}
 let shareSession=false;
 function askShare(what){
   if(typeof getPref!=='function'||typeof document==='undefined'||getPref('askShare','1')!=='1'||getPref('shareAlways','')==='1'||shareSession)return Promise.resolve(true);
@@ -1461,6 +1489,7 @@ function runTool(kind,arg){
   if(r==='ERR:nocontact')return{ok:false,msg:'I could not find "'+arg+'" in your contacts.'};
   if(kind==='message'&&r.startsWith('OK:?'))return{ok:true,msg:'"'+r.slice(4)+'" is not in your contacts. Message opened; choose the person and press send.'};
   if((kind==='message'||kind==='wacall')&&/\|steps$/.test(r))return{ok:true,msg:'Opening WhatsApp, searching for '+r.slice(3).replace('|steps','')+', then '+(kind==='wacall'?'calling':'sending your message')+' step by step…'};
+  if(kind==='playstore'&&r.startsWith('OK'))return{ok:true,msg:/\|auto$/.test(r)?'Opening Google Play, finding "'+arg+'" and pressing Install…':'Google Play is open for "'+arg+'". Tap the app, then Install. (Turn on Nova auto-send in Accessibility to let me press it.)'};
   if(kind==='wacall'&&/\|auto$/.test(r))return{ok:true,msg:'Calling '+r.slice(3).replace('|auto','')+' on WhatsApp…'};
   if(kind==='wacall'&&/\|manual$/.test(r))return{ok:true,msg:'WhatsApp is open for '+r.slice(3).replace('|manual','')+'. Tap the call button. To call by itself, turn on "Nova auto-send" in Settings > Accessibility.'};
   if(kind==='message'&&/\|auto$/.test(r))return{ok:true,msg:'WhatsApp opened for '+r.slice(3).replace('|auto','')+'. Sending "'+(arg.split('|')[1]||'')+'" now…'};
@@ -2166,6 +2195,8 @@ window.__novaWake=cmd=>{
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
 $('accBtn').onclick=()=>{try{NovaNative.openAccessSettings()}catch(e){}};
+try{$('autoRep').checked=!!(window.NovaNative&&NovaNative.autoReplyOn&&NovaNative.autoReplyOn())}catch(e){}
+$('autoRep').onchange=()=>{try{NovaNative.autoReplySet($('autoRep').checked)}catch(e){}};
 $('askShare').checked=getPref('askShare','1')==='1';$('askShare').onchange=()=>{setPref('askShare',$('askShare').checked?'1':'0');if($('askShare').checked)setPref('shareAlways','')};
 $('barge').checked=bargeOn();$('barge').onchange=()=>setPref('barge',$('barge').checked?'1':'0');
 $('smartstt').checked=smartStt();$('smartstt').onchange=()=>setPref('smartstt',$('smartstt').checked?'1':'0');
