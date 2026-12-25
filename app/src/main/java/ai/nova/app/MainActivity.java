@@ -126,6 +126,10 @@ public class MainActivity extends Activity {
         if (i != null && i.getBooleanExtra("nova_wake", false)) {
             String cmd = i.getStringExtra("nova_wake_cmd");
             i.removeExtra("nova_wake");
+            try {
+                if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+                else getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+            } catch (Exception ignored) { }
             if (web != null && web.getProgress() == 100 && bridge != null) deliverWake(cmd == null ? "" : cmd);
             else pendingWake = cmd == null ? "" : cmd;
         }

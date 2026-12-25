@@ -252,6 +252,12 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
+<div style="margin:6px 0;font-size:13px"><b>Fix background listening</b> (for “Hey Nova” when the app is closed):<br>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('mic')">1 Microphone</button>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('notif')">2 Notifications</button>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('battery')">3 Battery: unrestricted</button>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('overlay')">4 Over other apps</button>
+<button type="button" style="margin:2px" onclick="NovaNative.openSetting('autostart')">5 Autostart (Xiaomi)</button></div>
 <button id="accBtn" type="button">💬 Auto-send in WhatsApp (Accessibility)</button>
 <button id="vsetup" type="button">🎙 Voice setup</button>
 <label><input type="checkbox" id="vlock"> Only answer my voice (uses the voice saved in Voice setup)</label>

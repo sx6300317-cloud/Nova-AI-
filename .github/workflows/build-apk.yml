@@ -24,6 +24,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Offline wake-word model (Vosk small English, optional)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fsSL --retry 3 -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip \
+            && unzip -q /tmp/vosk.zip -d /tmp/vosk \
+            && mv /tmp/vosk/vosk-model-small-en-us-0.15 app/src/main/assets/vosk-model \
+            && ls app/src/main/assets/vosk-model || echo "Vosk model not downloaded: Hey Nova falls back to the phone recogniser"
+
       - name: Build release APK
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

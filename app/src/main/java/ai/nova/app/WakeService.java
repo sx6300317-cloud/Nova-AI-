@@ -43,6 +43,7 @@ public class WakeService extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private SpeechRecognizer sr;
+    private VoskWake kws;
     private boolean listening = false;
     private int quickFails = 0;
     private final int[] streams = {AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION, 10};
@@ -91,6 +92,13 @@ public class WakeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && "ai.nova.app.WAKE_OFF".equals(intent.getAction())) {
+            getSharedPreferences("nova_wake", Context.MODE_PRIVATE).edit().putBoolean("on", false).apply();
+            stopListening();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         refresh();
         return START_STICKY;
     }
@@ -114,6 +122,8 @@ public class WakeService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Nova is listening for “Hey Nova”")
                 .setContentText("Say “Hey Nova” and then a command. Turn it off in Nova settings.")
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Turn off",
+                        PendingIntent.getService(this, 1, new Intent(this, WakeService.class).setAction("ai.nova.app.WAKE_OFF"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setContentIntent(pi).setOngoing(true).build();
     }
 
@@ -128,6 +138,15 @@ public class WakeService extends Service {
     private void startListening() {
         if (listening) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
+        if (VoskWake.available(this)) {
+            listening = true;
+            kws = new VoskWake(this, new VoskWake.Cb() {
+                @Override public void onWake(final String rest) { main.post(new Runnable() { @Override public void run() { wake(rest); } }); }
+                @Override public void onFail() { main.post(new Runnable() { @Override public void run() { kws = null; if (listening) { if (SpeechRecognizer.isRecognitionAvailable(WakeService.this)) beginRound(); } } }); }
+            });
+            kws.start();
+            return;
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
         listening = true;
         beginRound();
@@ -136,6 +155,7 @@ public class WakeService extends Service {
     private void stopListening() {
         listening = false;
         main.removeCallbacksAndMessages(null);
+        if (kws != null) { VoskWake k = kws; kws = null; k.stop(); }
         destroyRecognizer();
         setBeepMuted(false);
     }
