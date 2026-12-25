@@ -768,6 +768,23 @@ function command(q){
   const yt=q=>q.replace(/\b(a|an|some|the)\s+(song|video)\b/i,'').replace(/^(একটা|একটি)\s*/,'').replace(/(গান|song|video|ভিডিও)\s*$/i,m=>/song|video/i.test(m)?'':m).trim();
   if((o=q.trim().match(/^(?:open\s+)?youtube\s*(?:and|then)?\s*(?:search|play|find)\s+(?:for\s+)?(.+)$/i))||(o=q.trim().match(/^(?:search|play|find)\s+(.+?)\s+(?:on|in)\s+youtube$/i))||(o=q.trim().match(/^(?:ইউটিউব|ইউটিউবে|ইউটিউবে গিয়ে)\s*(?:ওপেন করে|খুলে|ওপেন করো)?\s*(.+?)\s*(?:সার্চ করো|সার্চ কর|খুঁজো|খুঁজে দাও|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))||(o=q.trim().match(/^(.+?)\s*ইউটিউবে\s*(?:সার্চ করো|খুঁজো|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))){
     const w=yt(o[1].trim());if(w&&window.NovaNative&&NovaNative.launch)return R('youtube',w)}
+  /* calls: "call Tanvir on WhatsApp", "তানভীরকে হোয়াটসঅ্যাপে কল দাও", "use mobile dialer", or just "call on WhatsApp" for the person named before */
+  {const sx=q.trim().replace(/[।.!?]+$/,'');
+   const viaWa=/whats\s?app|হোয়াটস\s?অ্যাপ|ওয়াটস\s?অ্যাপ|হোয়াটসঅ্যাপ|ওয়াটসঅ্যাপ/i.test(sx);
+   const viaDial=/dialer|ডায়ালার|\bsim\b|সিম|normal call|regular call|সাধারণ কল|মোবাইল\s*(?:দিয়ে|ডায়ালার|থেকে|নেটওয়ার্ক|কল)|mobile\s*(?:dialer|network|call|phone|number)/i.test(sx);
+   const starts=/^(?:(?:please|use|using|with|via)\s+)*(?:(?:mobile|phone|normal|regular|voice|video)\s+)*(?:call|ring|dial|phone|whats\s?app|dialer)\b/i.test(sx)||/^(?:হোয়াটস|ওয়াটস|ডায়ালার|মোবাইল|সিম)/.test(sx)||/(?:কল|ফোন)\s*(?:করো|কর|দাও|দিন|করুন|দিয়ে দাও|দেও|লাগাও)?$/.test(sx);
+   if(sx.split(/\s+/).length<=10&&starts&&(/\b(?:call|ring|dial|phone)\b|কল|ফোন/i.test(sx)||((viaWa||viaDial)&&lastPerson))&&!/message|মেসেজ|\?/i.test(sx)&&!/^(?:what|who|why|how|when)\b/i.test(sx)){
+    const stop=/^(?:please|using|use|via|on|in|through|with|from|by|my|the|a|to|mobile|phone|normal|regular|dialer|sim|voice|video|call|calling|ring|dial|and|then|go|app|number|network|plz|now|me|him|her|this|that|person|again|ফোন|কল|করো|কর|দাও|দিন|করুন|দেও|দিয়ে|লাগাও|ডায়ালার(?:ে|ের)?|সিম(?:ে)?|মোবাইল(?:ে|ের)?|থেকে|ভিডিও|ভয়েস|এবং|আর|যাও|গিয়ে|ব্যবহার|ইউজ|তারপর|এখন|ওকে|তাকে|এই|সেই|ব্যক্তি|কে|হোয়াটস\s?অ্যাপে?|ওয়াটস\s?অ্যাপে?|হোয়াটসঅ্যাপে?|ওয়াটসঅ্যাপে?|whats\s?app)$/i;
+    const toks=sx.split(/\s+/).map(w=>{const m=w.match(/^(.{2,}?)কে$/);return m&&!stop.test(w)?m[1]:w}).filter(w=>w&&!stop.test(w));
+    let who=toks.join(' ').trim();
+    if(!who&&lastPerson&&Date.now()-lastPersonT<600000)who=lastPerson;
+    const video=/video|ভিডিও/i.test(sx);
+    if(!who)return{text:'[curious] Whom should I call? Say the name, then say if I should use WhatsApp or the mobile dialer.'};
+    if(window.NovaNative&&NovaNative.launch){
+      if(viaWa)return R('wacall',who+'|'+(video?'video':'voice'));
+      return R('call',who)
+    }
+   }}
   /* long commands: "go to WhatsApp and send hello message to Tanvir" / "হোয়াটসঅ্যাপে গিয়ে তানবীরকে হ্যালো মেসেজ পাঠাও" */
   {let w;
    if((w=q.trim().match(/^(?:go to|open)\s+whats\s?app(?:\s+(?:and|then))?\s+(?:find|search(?:\s+for)?|look\s+for|go to|open|select|choose)\s+(.+?)\s+(?:and|then)\s+(?:type|send|write|text|say)\s+(?:a\s+)?(?:message\s+)?(?:saying\s+)?(.+?)[.!]?$/i))||(w=q.trim().match(/^(?:find|search(?:\s+for)?|open)\s+(.+?)\s+(?:on|in)\s+whats\s?app\s+(?:and|then)\s+(?:type|send|write|text|say)\s+(?:a\s+)?(?:message\s+)?(?:saying\s+)?(.+?)[.!]?$/i))){const r=R('message',w[1].trim()+'|'+w[2].replace(/^(?:a\s+)?message\s+/i,'').trim()+'|whatsapp');if(r)return r}
@@ -1394,9 +1411,11 @@ document.addEventListener('pointerdown',()=>active=Date.now());
 /* Things the AI can do for the person, written by the AI as tags like [open: Google] or [image: a red car]. */
 const TOOLTAG=/\[(open|web|search|call|alarm|settings|image|youtube|message|torch|volume|media|map|battery):\s*([^\]]{1,500})\]/gi;
 function toolsIn(text){const out=[];const clean=text.replace(TOOLTAG,(m,k,a)=>{out.push([k.toLowerCase(),a.trim()]);return''}).replace(/\n{3,}/g,'\n\n').trim();return{clean,out}}
-const APPNAMES={'গুগল':'google','ইউটিউব':'youtube','ফেসবুক':'facebook','হোয়াটসঅ্যাপ':'whatsapp','হোয়াটস অ্যাপ':'whatsapp','ক্যামেরা':'camera','জিমেইল':'gmail','জিমেল':'gmail','ক্রোম':'chrome','সেটিংস':'settings','সেটিং':'settings','গ্যালারি':'gallery','ম্যাপ':'maps','মেসেঞ্জার':'messenger','টেলিগ্রাম':'telegram','ইনস্টাগ্রাম':'instagram','ফোন':'phone','ক্যালকুলেটর':'calculator','ঘড়ি':'clock','মেসেজ':'messages','ফাইল':'files'};
+const APPNAMES={'গুগল':'google','ইউটিউব':'youtube','ফেসবুক':'facebook','হোয়াটসঅ্যাপ':'whatsapp','হোয়াটস অ্যাপ':'whatsapp','ক্যামেরা':'camera','জিমেইল':'gmail','জিমেল':'gmail','ক্রোম':'chrome','সেটিংস':'settings','সেটিং':'settings','গ্যালারি':'gallery','ম্যাপ':'maps','মেসেঞ্জার':'messenger','টেলিগ্রাম':'telegram','ইনস্টাগ্রাম':'instagram','ফোন':'phone','ক্যালকুলেটর':'calculator','ঘড়ি':'clock','মেসেজ':'messages','ফাইল':'files','প্লে স্টোর':'play store','ইমো':'imo','বিকাশ':'bkash','নগদ':'nagad','রকেট':'rocket','টিকটক':'tiktok','স্ন্যাপচ্যাট':'snapchat','জুম':'zoom','ভিডিও':'video','মিউজিক':'music','গান':'music','নোট':'notes','নোটস':'notes','ক্যালেন্ডার':'calendar','ব্রাউজার':'browser','ছবি':'gallery','ফটো':'photos','কন্টাক্টস':'contacts','কন্টাক্ট':'contacts','অ্যালার্ম':'clock','আবহাওয়া':'weather','রেকর্ডার':'recorder','লাইট':'flashlight','অনুবাদ':'translate','ড্রাইভ':'drive','লিংকডইন':'linkedin','টুইটার':'x','স্কাইপ':'skype','নেটফ্লিক্স':'netflix','স্পটিফাই':'spotify','ইমেইল':'email','ইমেল':'email'};
+let lastPerson='',lastPersonT=0;
 function runTool(kind,arg){
   if(kind==='image')return null;
+  if(kind==='call'||kind==='wacall'||kind==='message'){const w=String(arg).split('|')[0].trim();if(w&&!/^[+\d\s-]+$/.test(w)){lastPerson=w;lastPersonT=Date.now()}}
   if(kind==='open'){const k=arg.trim().replace(/\s+/g,' ');if(APPNAMES[k])arg=APPNAMES[k]}
   let r='ERR';try{r=window.NovaNative&&NovaNative.launch?NovaNative.launch(kind,arg):'ERR'}catch(e){}
   if(r==='ERR:perm')return{ok:false,msg:'Allow the Contacts permission on the popup, then say it again.'};
@@ -1714,7 +1733,7 @@ function bargeStop(){const k=bargeTok;bargeTok=null;if(k&&k.native){try{NovaNati
 async function bargeStart(){
   bargeStop();
   if(!bargeOn()||$('live').hidden)return;
-  if(window.NovaNative&&NovaNative.bargeStart){const k={native:true};bargeTok=k;try{NovaNative.bargeStart();return}catch(e){bargeTok=null}}
+  if(window.NovaNative&&NovaNative.bargeStart&&pickSR('live')!==RecSR){const k={native:true};bargeTok=k;try{NovaNative.bargeStart();return}catch(e){bargeTok=null}}
   if(appHidden()||!canRec()||pickSR('live')!==RecSR)return;
   const k={};bargeTok=k;
   try{
@@ -1826,7 +1845,24 @@ function openLive(){$('live').hidden=false;try{$('liveLog').innerHTML=''}catch(e
     }
   }catch(e){}
   if(window.NovaNative&&!(hasGemini()||hasGroq()))$('cap').textContent='For silent listening (no beep) add a free Gemini or Groq key in Settings, Connectors.';
-  listen('live')}
+  if(!greetLive())listen('live')}
+function greetLive(){
+  try{
+    if(!synth)return false;
+    const bn=/^bn/i.test($('lang').value||''),h=new Date().getHours();
+    const pick=a=>a[Math.floor(Math.random()*a.length)];
+    let g;
+    if(bn){
+      const p=h<5?'শুভ রাত্রি':h<12?'শুভ সকাল':h<16?'শুভ দুপুর':h<18?'শুভ বিকেল':h<21?'শুভ সন্ধ্যা':'শুভ রাত্রি';
+      g=pick([p+'! কেমন আছো? আজ কী নিয়ে শুরু করবে?',p+'! কী খবর? আজ কী জানতে চাও?',p+', বন্ধু! আজ কীভাবে সাহায্য করতে পারি?']);
+    }else{
+      const p=h<5?'Hey, you are up late':h<12?'Good morning':h<17?'Good afternoon':h<21?'Good evening':'Good night';
+      g=pick([p+'! How are you? What would you like to start with today?',p+'! How is it going? What do you want to know today?',p+', my friend! What shall we do today?']);
+    }
+    setTimeout(()=>{if($('live').hidden||busy)return;say(g)},500);
+    return true;
+  }catch(e){return false}
+}
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('vid').hidden=true;$('cam').classList.remove('on');$('scr').classList.remove('on')}
 async function share(btn,get){
   const was=btn.classList.contains('on');stopStream();if(was)return;

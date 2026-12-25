@@ -1245,6 +1245,24 @@ public class NovaBridge {
     }
 
     /** Does something on the phone for the person: open an app or page, search, dial, set an alarm, open a settings page. */
+        private static String normApp(String s) {
+        s = s == null ? "" : s.toLowerCase(Locale.ROOT).trim();
+        s = s.replaceAll("^(open|launch|start|the|my|app|application)\\s+", "").replaceAll("\\s+(app|application)$", "");
+        s = s.replaceAll("[^\\p{L}\\p{N} ]", " ").replaceAll("\\s+", " ").trim();
+        return s;
+    }
+    private static int lev(String a, String b) {
+        int[] p = new int[b.length() + 1], c = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) p[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            c[0] = i;
+            for (int j = 1; j <= b.length(); j++)
+                c[j] = Math.min(Math.min(c[j - 1] + 1, p[j] + 1), p[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+            int[] x = p; p = c; c = x;
+        }
+        return p[b.length()];
+    }
+
     @JavascriptInterface
     public String launch(String kind, String arg) {
         try {
@@ -1259,9 +1277,31 @@ public class NovaBridge {
                     android.content.pm.PackageManager pm = act.getPackageManager();
                     Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
                     String bestPkg = null; int bestScore = 0;
+                    String nq = normApp(low);
+                    java.util.List<String> alts = new java.util.ArrayList<>();
+                    alts.add(nq);
+                    String[][] AL = {{"gallery","photos","gallery","album"},{"photos","photos","gallery"},{"camera","camera"},{"files","files","file manager","filemanager","documents"},{"messages","messages","messaging","sms","mms"},{"phone","dialer","phone","call"},{"contacts","contacts","people"},{"clock","clock","alarm","deskclock"},{"settings","settings"},{"calculator","calculator","calc"},{"notes","notes","note","keep"},{"music","music","player"},{"video","video","videos","movies"},{"browser","chrome","browser","internet"},{"play store","play store","vending","market","store"},{"play","play store","vending"},{"security","security"},{"scanner","scanner"},{"weather","weather"},{"recorder","recorder","voice recorder","sound recorder"},{"calendar","calendar"},{"mail","gmail","mail","email"},{"email","gmail","mail","email"},{"insta","instagram"},{"fb","facebook"},{"yt","youtube"},{"wa","whatsapp"},{"tiktok","tiktok","musically"},{"bkash","bkash"},{"nagad","nagad"},{"rocket","rocket"},{"imo","imo"},{"messenger","messenger","orca"},{"drive","drive"},{"maps","maps","map"},{"translate","translate"},{"telegram","telegram"},{"snapchat","snapchat","snap"},{"zoom","zoom"},{"facebook lite","facebook lite","facebook"}};
+                    for (String[] row : AL) if (row[0].equals(nq)) for (int q = 1; q < row.length; q++) alts.add(row[q]);
                     for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(main, 0)) {
-                        String label = String.valueOf(r.loadLabel(pm)).toLowerCase(Locale.ROOT);
-                        int score = label.equals(low) ? 3 : (label.startsWith(low) ? 2 : (label.contains(low) ? 1 : 0));
+                        String label = normApp(String.valueOf(r.loadLabel(pm)));
+                        String pkgn = r.activityInfo.packageName.toLowerCase(Locale.ROOT);
+                        int score = 0;
+                        for (int q = 0; q < alts.size(); q++) {
+                            String s = alts.get(q); if (s.isEmpty()) continue;
+                            int sc = 0;
+                            if (label.equals(s)) sc = 100;
+                            else if (label.startsWith(s)) sc = 80;
+                            else if (label.contains(s)) sc = 60;
+                            else if (s.length() >= 4 && label.length() >= 4 && lev(label, s) <= (s.length() >= 7 ? 2 : 1)) sc = 50;
+                            else if (s.length() >= 4 && pkgn.contains(s.replace(" ", ""))) sc = 40;
+                            else {
+                                String[] tk = s.split(" "); int hit = 0;
+                                for (String w : tk) if (w.length() >= 3 && label.contains(w)) hit++;
+                                if (hit > 0 && hit == tk.length) sc = 45;
+                            }
+                            if (q > 0) sc -= 5;
+                            if (sc > score) score = sc;
+                        }
                         if (score > bestScore) { bestScore = score; bestPkg = r.activityInfo.packageName; }
                     }
                     if (bestPkg != null) { i = pm.getLaunchIntentForPackage(bestPkg); break; }
