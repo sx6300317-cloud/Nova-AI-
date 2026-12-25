@@ -927,7 +927,7 @@ window.__novaDone=(id,status,b64)=>{
 /* Privacy: anything that leaves the phone for a third party (free AI, web search) needs your OK first */
 let shareSession=false;
 function askShare(what){
-  if(getPref('askShare','1')!=='1'||getPref('shareAlways','')==='1'||shareSession)return Promise.resolve(true);
+  if(typeof getPref!=='function'||typeof document==='undefined'||getPref('askShare','1')!=='1'||getPref('shareAlways','')==='1'||shareSession)return Promise.resolve(true);
   return new Promise(ok=>{
     const bn=/^bn/i.test(($('lang')||{}).value||'');
     const d=document.createElement('div');
