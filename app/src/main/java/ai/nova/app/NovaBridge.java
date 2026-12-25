@@ -138,6 +138,10 @@ public class NovaBridge {
                 if (!base.endsWith("/chat/completions")) base += "/chat/completions";
                 url = new URL(base);
                 key = cfg.optString("k", ""); style = "bearer";
+            } else if ("free".equals(provider)) {
+                // keyless public AI (text and pictures) used only when nothing with a key is connected
+                url = new URL("https://text.pollinations.ai/openai");
+                key = "free"; style = "none";
             } else if ("anthropic".equals(provider)) {
                 url = new URL("https://api.anthropic.com/v1/messages");
                 key = vault.get("anthropic"); style = "anthropic";
@@ -163,7 +167,8 @@ public class NovaBridge {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
                 c.setRequestProperty("User-Agent", "NovaAI-Android/1.0");
-                if ("bearer".equals(style)) c.setRequestProperty("Authorization", "Bearer " + key);
+                if ("none".equals(style)) { /* no key */ }
+                else if ("bearer".equals(style)) c.setRequestProperty("Authorization", "Bearer " + key);
                 else if ("anthropic".equals(style)) {
                     c.setRequestProperty("x-api-key", key);
                     c.setRequestProperty("anthropic-version", "2023-06-01");

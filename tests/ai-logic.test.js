@@ -70,7 +70,14 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   // picture with no key and no offline vision model: no API-key error, no network call, a clear 'no-vision' signal
   t = run(() => [401, {}], { builtin: [], connected: [] });
   let nv = null; try { await t.ask([{ role: 'user', text: 'solve 5' }], img); } catch (e) { nv = e; }
-  assert.ok(nv && nv.noVision && t.calls.length === 0);
+  assert.ok(nv && nv.noVision && t.calls.every(c => c.provider === 'free'));   // only the keyless free AI was tried, never a keyed one
+
+  // picture, online, no key: the free public AI looks at it, no model download needed
+  t = run(p => p === 'free' ? groqOK('[curious] a red cube') : [500, {}], { builtin: [], connected: [] });
+  out = await t.ask([{ role: 'user', text: 'what is this' }], img);
+  assert.strictEqual(out, '[curious] a red cube');
+  assert.strictEqual(t.calls[0].provider, 'free');
+  assert.strictEqual(t.calls[0].b.messages.at(-1).content[1].image_url.url, img);
 
   // image, Gemini fails -> Groq vision with image_url
   t = run(p => p === 'gemini' ? [503, {}] : groqOK('[wink] ok'), { builtin: ['gemini', 'groq'] });
@@ -115,7 +122,7 @@ const gemOK = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }
   // brain set to a connector that is NOT connected -> ignored (auto)
   t = run(p => groqOK('[happy] auto'), { brain: 'openai', connected: [] });
   await t.ask([{ role: 'user', text: 'hi' }]);
-  assert.deepStrictEqual(t.calls.map(c => c.provider), ['groq']);
+  assert.deepStrictEqual(t.calls.map(c => c.provider), ['free']);   // nothing connected: the keyless free AI
 
   // errors carry provider + reason
   t = run(p => p === 'groq' ? [401, { error: { message: 'Invalid API Key' } }] : [400, { error: { message: 'API key not valid' } }]);
