@@ -159,7 +159,10 @@ public class LiveService extends Service {
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Nova live", NotificationManager.IMPORTANCE_LOW));
         }
-        Intent open = new Intent(this, MainActivity.class);
+        boolean noOverlay = Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this);
+        Intent open = noOverlay
+                ? new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))
+                : new Intent(this, MainActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
@@ -167,8 +170,8 @@ public class LiveService extends Service {
         PendingIntent endP = Build.VERSION.SDK_INT >= 26
                 ? PendingIntent.getForegroundService(this, 1, endI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
                 : PendingIntent.getService(this, 1, endI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        b.addAction(new Notification.Action.Builder(null, "End", endP).build());
-        b.setContentTitle("Nova live is on").setContentText(sharing ? "Sharing your screen" : "Tap to open Nova")
+        try { b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "End", endP).build()); } catch (Exception ignored) { }
+        b.setContentTitle("Nova live is on").setContentText(noOverlay ? "Tap to allow 'Display over other apps' so the Nova logo can show" : sharing ? "Sharing your screen" : "Tap to open Nova")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(pi).setOngoing(true);
         return b.build();
     }
@@ -181,6 +184,9 @@ public class LiveService extends Service {
         main.post(new Runnable() {
             @Override public void run() {
                 boolean show = !appVisible && (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(LiveService.this));
+                if (!appVisible && !show) {   // no permission: say so in the notification
+                    try { ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTIF, buildNotification()); } catch (Exception ignored) { }
+                }
                 if (show) { try { ensureOrb(); updateBar(); } catch (Exception ignored) { } }
                 else { removeBar(); removeOrb(); expanded = false; }
             }

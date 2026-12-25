@@ -1175,8 +1175,7 @@ public class NovaBridge {
             @Override public void run() {
                 LiveService.actions.clear();
                 try {
-                    if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(act) && !askedOverlay) {
-                        askedOverlay = true;
+                    if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(act)) {
                         liveEvent("need_overlay");
                         act.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                 android.net.Uri.parse("package:" + act.getPackageName())));
