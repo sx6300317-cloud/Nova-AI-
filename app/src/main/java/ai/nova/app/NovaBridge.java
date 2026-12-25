@@ -1484,6 +1484,27 @@ public class NovaBridge {
     }
 
     /** Finds a phone number for a contact name. Null when none; "ERR:perm" when contacts permission is missing (it is requested). */
+    private static final String[] BN_K = {"ক","k","খ","kh","গ","g","ঘ","gh","ঙ","ng","চ","ch","ছ","ch","জ","j","ঝ","jh","ঞ","n","ট","t","ঠ","th","ড","d","ঢ","dh","ণ","n","ত","t","থ","th","দ","d","ধ","dh","ন","n","প","p","ফ","f","ব","b","ভ","bh","ম","m","য","j","র","r","ল","l","শ","sh","ষ","sh","স","s","হ","h","ড়","r","ঢ়","r","য়","y","ৎ","t","ং","ng","ঃ","h","অ","o","আ","a","ই","i","ঈ","i","উ","u","ঊ","u","ঋ","ri","এ","e","ঐ","oi","ও","o","ঔ","ou","া","a","ি","i","ী","i","ু","u","ূ","u","ে","e","ৈ","oi","ো","o","ৌ","ou","ঁ","","্",""};
+    // a rough sound key: Bengali or English spelling of the same name gives the same key (হাসান / Hassan -> sn)
+    private static String skel(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            String ch = s.substring(i, i + 1); boolean hit = false;
+            if (i + 1 < s.length()) {
+                String two = s.substring(i, i + 2);
+                for (int k = 0; k < BN_K.length; k += 2) if (BN_K[k].equals(two)) { sb.append(BN_K[k + 1]); i++; hit = true; break; }
+            }
+            if (hit) continue;
+            for (int k = 0; k < BN_K.length; k += 2) if (BN_K[k].equals(ch)) { sb.append(BN_K[k + 1]); hit = true; break; }
+            if (!hit) sb.append(ch.toLowerCase(Locale.ROOT));
+        }
+        String x = sb.toString().replaceAll("[^a-z]", "");
+        x = x.replace("sh", "s").replace("ch", "c").replace("kh", "k").replace("th", "t").replace("dh", "d").replace("bh", "b").replace("gh", "g").replace("jh", "j").replace("ph", "f").replace("ng", "n");
+        x = x.replace("w", "b").replace("v", "b").replace("z", "j").replace("q", "k").replace("x", "ks").replace("c", "k").replace("y", "").replace("h", "").replaceAll("[aeiouo]", "");
+        return x.replaceAll("(.)\\1+", "$1");
+    }
+
     private String numberFor(String who) {
         try {
             if (who == null || who.trim().isEmpty()) return null;
@@ -1494,10 +1515,37 @@ public class NovaBridge {
                 return "ERR:perm";
             }
             android.database.Cursor c = act.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},
-                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", new String[]{"%" + who + "%"},
+                    new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},
+                    null, null,
                     android.provider.ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED + " DESC");
-            try { if (c != null && c.moveToFirst()) return c.getString(0); } finally { if (c != null) c.close(); }
+            String best = null; int bestSc = 0;
+            String wl = who.toLowerCase(Locale.ROOT), wk = skel(who);
+            try {
+                while (c != null && c.moveToNext()) {
+                    String nm = c.getString(1); if (nm == null) continue;
+                    String nl = nm.toLowerCase(Locale.ROOT), nk = skel(nm);
+                    int sc = 0;
+                    if (nl.equals(wl)) sc = 100;
+                    else if (nl.contains(wl)) sc = 90;
+                    else if (!wk.isEmpty() && nk.equals(wk)) sc = 80;
+                    else {
+                        for (String tok : nl.split("\\s+")) {
+                            String tk = skel(tok);
+                            if (tok.equals(wl)) sc = Math.max(sc, 88);
+                            else if (!wk.isEmpty() && !tk.isEmpty() && tk.equals(wk)) sc = Math.max(sc, 75);
+                        }
+                        if (sc == 0 && wk.length() >= 2 && nk.contains(wk)) sc = 60;
+                        if (sc == 0 && wk.length() >= 3 && nk.length() >= 3) {
+                            for (String tok : nl.split("\\s+")) {
+                                String tk = skel(tok);
+                                if (tk.length() >= 3 && lev(tk, wk) <= 1) sc = Math.max(sc, 55);
+                            }
+                        }
+                    }
+                    if (sc > bestSc) { bestSc = sc; best = c.getString(0); }
+                }
+            } finally { if (c != null) c.close(); }
+            if (best != null) return best;
         } catch (Exception ignored) { }
         return null;
     }
