@@ -29,6 +29,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
+    static volatile long lastResume = 0;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        lastResume = System.currentTimeMillis();
+    }
+
     private static final String HOST = "appassets.androidx.net";
 
     private static final int RC_STARTUP = 1;

@@ -1970,6 +1970,10 @@ function listen(m){
 let liveFrag='',liveFragT=null,liveLow=0;
 function liveHear(t,low){
   clearTimeout(liveFragT);
+  if(muted)return;
+  try{   /* a video or song is playing and the words do not start with "Nova": it is the phone's sound, not the person */
+    if(window.NovaNative&&NovaNative.mediaPlaying&&NovaNative.mediaPlaying()&&!(synth&&synth.speaking)&&!/nova|নোভা|নভা/i.test(t||'')){$('cap').textContent='Ignored: that sounded like the video or music. Say "Nova, …" to talk over it.';return}
+  }catch(e){}
   if(/^\s*(?:(?:hey |ok |okay )?nova[,.]?\s*)?(?:wait|hold on|one (?:second|moment)|just a (?:second|moment)|stop|ওয়েট|দাঁড়াও|দাড়াও|একটু দাঁড়াও|একটু অপেক্ষা করো|থামো|চুপ|এক সেকেন্ড)[\s.!,।]*$/i.test(t||'')){
     try{synth.cancel()}catch(e){}
     const bn=/[\u0980-\u09FF]/.test(t),a=bn?'ঠিক আছে, আমি অপেক্ষা করছি। বলো।':'Okay, I am waiting. Go ahead.';
@@ -2043,7 +2047,7 @@ $('scr').onclick=()=>{
   if(window.NovaNative&&NovaNative.screenStart){screenNative?NovaNative.screenStop():NovaNative.screenStart();return}
   share($('scr'),()=>navigator.mediaDevices.getDisplayMedia({video:true}));
 };
-$('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);liveSync();muted?(stopRec(),micClose(),$('status').textContent='Muted'):listen('live')};
+$('mute').onclick=()=>{muted=!muted;$('mute').classList.toggle('on',muted);liveSync();if(muted){try{synth.cancel()}catch(e){}try{NovaNative.bgListenStop()}catch(e){}stopRec();micClose();$('status').textContent='Muted';$('cap').textContent='Nova is muted. Tap the mic button again to talk.'}else listen('live')};
 $('orb').onclick=()=>{bargeStop();turn++;busy=false;synth?.cancel();muted=false;$('mute').classList.remove('on');listen('live')};
 $('end').onclick=()=>{bargeStop();try{NovaNative.bgListenStop()}catch(e){}$('live').hidden=true;clearInterval(livePoll);livePoll=null;stopRec();micClose();stopStream();synth?.cancel();mode='';
   try{if(screenNative)NovaNative.screenStop();window.NovaNative&&NovaNative.liveStop&&NovaNative.liveStop()}catch(e){}

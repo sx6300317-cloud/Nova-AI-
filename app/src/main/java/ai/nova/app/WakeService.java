@@ -226,8 +226,43 @@ public class WakeService extends Service {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             i.putExtra("nova_wake", true);
             i.putExtra("nova_wake_cmd", rest == null ? "" : rest);
+            final long t0 = System.currentTimeMillis();
             startActivity(i);
+            final Intent wi = i;
+            main.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (MainActivity.lastResume >= t0) return;
+                    // the phone did not let Nova open from the background: say so and offer a tap
+                    status = "Heard Hey Nova, but the phone blocked opening Nova. Allow \"Display pop-up windows while running in the background\" (Settings, button 6).";
+                    try {
+                        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                        if (Build.VERSION.SDK_INT >= 26 && nm != null)
+                            nm.createNotificationChannel(new NotificationChannel("nova_alert", "Hey Nova opened", NotificationManager.IMPORTANCE_HIGH));
+                        PendingIntent pi = PendingIntent.getActivity(WakeService.this, 3, wi, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(WakeService.this, "nova_alert") : new Notification.Builder(WakeService.this);
+                        nm.notify(77, b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Nova heard you")
+                                .setContentText("Tap to open Nova live. (Allow pop-ups in background to skip this tap.)")
+                                .setAutoCancel(true).setContentIntent(pi).setFullScreenIntent(pi, true).build());
+                    } catch (Throwable ignored) { }
+                    refresh();
+                }
+            }, 2500);
         } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        try {
+            if (enabled(this)) {
+                android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                Intent si = new Intent(this, WakeService.class);
+                PendingIntent pi = Build.VERSION.SDK_INT >= 26
+                        ? PendingIntent.getForegroundService(this, 2, si, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT)
+                        : PendingIntent.getService(this, 2, si, PendingIntent.FLAG_ONE_SHOT);
+                am.set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 1500, pi);
+            }
+        } catch (Throwable ignored) { }
+        super.onTaskRemoved(rootIntent);
     }
 
     /** Keeps the recogniser's start/stop beep quiet (system and notification streams only: alarms and music are never touched). */

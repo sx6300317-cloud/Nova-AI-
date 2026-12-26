@@ -1225,6 +1225,12 @@ public class NovaBridge {
         }
     }
 
+    /** True while another app (a video, music) is making sound, so the page can tell it from the person talking. */
+    @JavascriptInterface
+    public boolean mediaPlaying() {
+        try { return ((android.media.AudioManager) act.getSystemService(Context.AUDIO_SERVICE)).isMusicActive(); } catch (Exception e) { return false; }
+    }
+
     /** Puts Nova behind the app the person was using, leaving the floating live bar on screen. */
     @JavascriptInterface
     public void sendToBack() {
