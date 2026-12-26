@@ -127,6 +127,197 @@ public class NovaAccess extends AccessibilityService {
         if (s != null) click(s);
     }
 
+
+    // ---- general screen control: scripts such as "click:Downloads", "clickc:Naruto", "scroll:down", "swipe:up", "type:text" ----
+    private static final java.util.ArrayList<String> script = new java.util.ArrayList<>();
+    private static int si = 0, sTries = 0;
+    private static long stepStart = 0;
+    private static volatile boolean scriptOn = false;
+    static volatile String lastNote = "";
+
+    static boolean runScript(String[] steps) {
+        NovaAccess s = inst;
+        if (s == null) return false;
+        script.clear();
+        for (String x : steps) if (x != null && !x.trim().isEmpty()) script.add(x.trim());
+        si = 0; sTries = 0; stepStart = 0; lastNote = ""; scriptOn = true;
+        s.h.removeCallbacks(s.sTick);
+        s.h.postDelayed(s.sTick, 300);
+        return true;
+    }
+
+    private final Runnable sTick = new Runnable() {
+        @Override public void run() {
+            if (!scriptOn) return;
+            if (si >= script.size()) { scriptOn = false; lastNote = "done"; return; }
+            String st = script.get(si);
+            int c = st.indexOf(':');
+            String op = c < 0 ? st : st.substring(0, c), arg = c < 0 ? "" : st.substring(c + 1);
+            long now = System.currentTimeMillis();
+            if (stepStart == 0) stepStart = now;
+            boolean ok = false;
+            try { ok = doStep(op, arg, now - stepStart); } catch (Exception ignored) { }
+            long limit = op.equals("clickc") ? 22000 : 8000;
+            if (ok) { si++; stepStart = 0; sTries = 0; h.postDelayed(this, 500); return; }
+            if (now - stepStart > limit) {
+                if (op.startsWith("t")) { si++; stepStart = 0; sTries = 0; h.postDelayed(this, 300); return; }   // optional step: skip
+                scriptOn = false; lastNote = "stuck:" + st; return;
+            }
+            sTries++;
+            h.postDelayed(this, 800);
+        }
+    };
+
+    private boolean doStep(String op, String arg, long waited) {
+        if (op.equals("wait")) return waited >= Long.parseLong(arg);
+        if (op.equals("back")) return performGlobalAction(GLOBAL_ACTION_BACK);
+        if (op.equals("home")) return performGlobalAction(GLOBAL_ACTION_HOME);
+        if (op.equals("recents")) return performGlobalAction(GLOBAL_ACTION_RECENTS);
+        if (op.equals("swipe")) return swipe(arg);
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        try {
+            if (op.equals("click") || op.equals("tclick")) {
+                for (String alt : arg.split("\\|")) {
+                    AccessibilityNodeInfo n = findAny(root, alt.trim(), false);
+                    if (n != null && clickNode(n)) return true;
+                }
+                return false;
+            }
+            if (op.equals("clickc")) {
+                AccessibilityNodeInfo n = findAny(root, arg.trim(), true);
+                if (n != null && clickNode(n)) return true;
+                scrollOnce(root, true);
+                return false;
+            }
+            if (op.equals("scroll")) {
+                if (!scrollOnce(root, !"up".equals(arg))) swipe("up".equals(arg) ? "down" : "up");
+                return true;
+            }
+            if (op.equals("first")) {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                AccessibilityNodeInfo n = firstItem(root, dm.widthPixels, dm.heightPixels);
+                return n != null && clickNode(n);
+            }
+            if (op.equals("type")) {
+                AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                if (f == null || !f.isEditable()) f = firstEdit(root);
+                if (f == null) return false;
+                f.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                android.os.Bundle b = new android.os.Bundle();
+                b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, arg);
+                return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+            }
+            if (op.equals("enter")) {
+                AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                if (f != null && android.os.Build.VERSION.SDK_INT >= 30
+                        && f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId())) return true;
+                AccessibilityNodeInfo n = findAny(root, "Search", false);
+                if (n == null) n = findAny(root, "সার্চ", false);
+                return n != null && clickNode(n);
+            }
+        } finally { try { root.recycle(); } catch (Exception ignored) { } }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findAny(AccessibilityNodeInfo root, String q, boolean contains) {
+        if (q.isEmpty()) return null;
+        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText(q);
+        if (l == null) return null;
+        AccessibilityNodeInfo part = null;
+        for (AccessibilityNodeInfo n : l) {
+            CharSequence tx = n.getText(), cd = n.getContentDescription();
+            String a = tx == null ? "" : tx.toString().trim(), b = cd == null ? "" : cd.toString().trim();
+            if (a.equalsIgnoreCase(q) || b.equalsIgnoreCase(q)) return n;
+            if (contains && part == null) part = n;
+        }
+        return part;
+    }
+
+    private boolean clickNode(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo p = n;
+        while (p != null && !p.isClickable()) p = p.getParent();
+        if (p != null && p.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        return tap(r.centerX(), r.centerY());
+    }
+
+    private boolean tap(int x, int y) {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false;
+        android.graphics.Path p = new android.graphics.Path();
+        p.moveTo(x, y);
+        return dispatchGesture(new android.accessibilityservice.GestureDescription.Builder().addStroke(
+                new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null);
+    }
+
+    private boolean swipe(String dir) {
+        if (android.os.Build.VERSION.SDK_INT < 24) return false;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float w = dm.widthPixels, hh = dm.heightPixels, x1 = w / 2, y1 = hh * 0.5f, x2 = w / 2, y2 = hh * 0.5f;
+        if ("up".equals(dir)) { y1 = hh * 0.75f; y2 = hh * 0.25f; }
+        else if ("down".equals(dir)) { y1 = hh * 0.25f; y2 = hh * 0.75f; }
+        else if ("left".equals(dir)) { x1 = w * 0.8f; x2 = w * 0.2f; }
+        else { x1 = w * 0.2f; x2 = w * 0.8f; }
+        android.graphics.Path p = new android.graphics.Path();
+        p.moveTo(x1, y1); p.lineTo(x2, y2);
+        return dispatchGesture(new android.accessibilityservice.GestureDescription.Builder().addStroke(
+                new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 320)).build(), null, null);
+    }
+
+    private boolean scrollOnce(AccessibilityNodeInfo root, boolean forward) {
+        AccessibilityNodeInfo best = bestScrollable(root);
+        if (best == null) return false;
+        return best.performAction(forward ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+    }
+
+    private AccessibilityNodeInfo bestScrollable(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo best = null; long bestA = -1;
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        q.add(n);
+        int guard = 0;
+        while (!q.isEmpty() && guard++ < 600) {
+            AccessibilityNodeInfo x = q.poll();
+            if (x == null) continue;
+            if (x.isScrollable()) {
+                android.graphics.Rect r = new android.graphics.Rect(); x.getBoundsInScreen(r);
+                long a = (long) r.width() * r.height();
+                if (a > bestA) { bestA = a; best = x; }
+            }
+            for (int i = 0; i < x.getChildCount(); i++) { AccessibilityNodeInfo ch = x.getChild(i); if (ch != null) q.add(ch); }
+        }
+        return best;
+    }
+
+    private AccessibilityNodeInfo firstEdit(AccessibilityNodeInfo n) {
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        q.add(n);
+        int guard = 0;
+        while (!q.isEmpty() && guard++ < 600) {
+            AccessibilityNodeInfo x = q.poll();
+            if (x == null) continue;
+            if (x.isEditable()) return x;
+            for (int i = 0; i < x.getChildCount(); i++) { AccessibilityNodeInfo ch = x.getChild(i); if (ch != null) q.add(ch); }
+        }
+        return null;
+    }
+
+    /** First big clickable tile below the top bar: the first video/result in a list. */
+    private AccessibilityNodeInfo firstItem(AccessibilityNodeInfo root, int sw, int sh) {
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        q.add(root);
+        int guard = 0;
+        AccessibilityNodeInfo best = null; int bestTop = Integer.MAX_VALUE;
+        while (!q.isEmpty() && guard++ < 900) {
+            AccessibilityNodeInfo x = q.poll();
+            if (x == null) continue;
+            android.graphics.Rect r = new android.graphics.Rect(); x.getBoundsInScreen(r);
+            if (x.isClickable() && r.width() > sw * 0.4 && r.height() > sh * 0.06 && r.top > sh * 0.12 && r.top < bestTop) { best = x; bestTop = r.top; }
+            for (int i = 0; i < x.getChildCount(); i++) { AccessibilityNodeInfo ch = x.getChild(i); if (ch != null) q.add(ch); }
+        }
+        return best;
+    }
+
     @Override protected void onServiceConnected() { inst = this; }
     @Override public void onInterrupt() { }
     @Override public boolean onUnbind(android.content.Intent i) { if (inst == this) inst = null; return super.onUnbind(i); }

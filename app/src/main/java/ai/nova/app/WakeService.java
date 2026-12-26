@@ -42,6 +42,7 @@ public class WakeService extends Service {
     private static boolean appForeground = true;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    static volatile String status = "off";
     private SpeechRecognizer sr;
     private VoskWake kws;
     private boolean listening = false;
@@ -144,6 +145,7 @@ public class WakeService extends Service {
                 @Override public void onWake(final String rest) { main.post(new Runnable() { @Override public void run() { wake(rest); } }); }
                 @Override public void onFail() { main.post(new Runnable() { @Override public void run() { kws = null; if (listening) { if (SpeechRecognizer.isRecognitionAvailable(WakeService.this)) beginRound(); } } }); }
             });
+            status = "Offline spotter listening for \"Hey Nova\"";
             kws.start();
             return;
         }
@@ -170,6 +172,7 @@ public class WakeService extends Service {
 
     private void beginRound() {
         if (!listening) return;
+        status = "Phone recogniser listening (may beep)";
         destroyRecognizer();
         try {
             setBeepMuted(true);
@@ -215,6 +218,8 @@ public class WakeService extends Service {
 
     private void wake(String rest) {
         stopListening();
+        status = "Heard Hey Nova at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()) + (rest == null || rest.isEmpty() ? "" : " + \"" + rest + "\"");
+        try { ((android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(90); } catch (Throwable ignored) { }
         try {
             Intent i = new Intent(this, MainActivity.class);
             i.setAction("ai.nova.app.WAKE");

@@ -253,6 +253,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
+<div id="wakeSt" style="margin:4px 0;font-size:12px;opacity:.8">Hey Nova status: …</div>
 <div style="margin:6px 0;font-size:13px"><b>Fix background listening</b> (for “Hey Nova” when the app is closed):<br>
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('mic')">1 Microphone</button>
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('notif')">2 Notifications</button>
@@ -800,6 +801,56 @@ function command(q){
   const yt=q=>q.replace(/\b(a|an|some|the)\s+(song|video)\b/i,'').replace(/^(একটা|একটি)\s*/,'').replace(/(গান|song|video|ভিডিও)\s*$/i,m=>/song|video/i.test(m)?'':m).trim();
   if((o=q.trim().match(/^(?:open\s+)?youtube\s*(?:and|then)?\s*(?:search|play|find)\s+(?:for\s+)?(.+)$/i))||(o=q.trim().match(/^(?:search|play|find)\s+(.+?)\s+(?:on|in)\s+youtube$/i))||(o=q.trim().match(/^(?:ইউটিউব|ইউটিউবে|ইউটিউবে গিয়ে)\s*(?:ওপেন করে|খুলে|ওপেন করো)?\s*(.+?)\s*(?:সার্চ করো|সার্চ কর|খুঁজো|খুঁজে দাও|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))||(o=q.trim().match(/^(.+?)\s*ইউটিউবে\s*(?:সার্চ করো|খুঁজো|চালাও|বাজাও|প্লে করো|দেখাও)[।.!]?$/))){
     const w=yt(o[1].trim());if(w&&window.NovaNative&&NovaNative.launch)return R('youtube',w)}
+  /* GitHub: open the new-repository page, ask the name, then fill it in */
+  {const sg=q.trim().replace(/[।.!?]+$/,'');
+   if(pendingRepo&&Date.now()-pendingRepo<120000&&sg&&sg.split(/\s+/).length<=6&&!/^(?:cancel|no|stop|না|থাক)/i.test(sg)){
+     pendingRepo=0;
+     const nm=sg.replace(/^(?:the name is|name it|call it|নাম|নাম হলো|নাম রাখো)\s*/i,'').trim().replace(/\s+/g,'-').replace(/[^A-Za-z0-9._-]/g,'');
+     if(!nm)return{text:'[curious] Use English letters, digits or dashes for the repository name. What name?',_keep:(pendingRepo=Date.now())};
+     askYes('Create repository?','Nova will type the name "'+nm+'" on the GitHub page and press "Create repository". Allow?').then(ok=>{
+       if(!ok){reply('OK, I did not create it.');return}
+       const r=NovaNative.screenDo(['wait:2500','type:'+nm,'wait:1200','scroll:down','wait:800','click:Create repository'].join('\n'));
+       reply(r==='OK'?'[happy] Creating "'+nm+'" now… (you must already be signed in to GitHub in your browser)':'[curious] Turn on Nova in Settings > Accessibility so I can fill the page.');
+     });
+     return{text:'[curious] I need your OK first to create "'+nm+'"…'};
+   }
+   if(/(?:github|গিটহাব|গিটহাবে)/i.test(sg)&&/(?:new|create|নতুন|ক্রিয়েট|তৈরি|বানাও|খোলো|ওপেন)/i.test(sg)&&/(?:repo|repository|রিপোজিটরি|রিপো)/i.test(sg)){
+     try{window.NovaNative&&NovaNative.launch('web','github.com/new')}catch(e){}
+     pendingRepo=Date.now();
+     return{text:/[\u0980-\u09FF]/.test(sg)?'[curious] GitHub-এ নতুন রিপোজিটরি পেজ খুলেছি। নাম কী রাখবো?':'[curious] I opened GitHub\'s new repository page. What should I name it?'};
+   }}
+  /* screen control in any app: scroll, next reel, click, first video, downloads, play <name>, search ... (needs Nova in Accessibility) */
+  {const sx=q.trim().replace(/[।.!?]+$/,'');
+   const ctx=Date.now()-lastScreenT<240000;
+   const parts=sx.split(/\s*(?:,|،|\band then\b|\bthen\b|\band\b|এবং|তারপরে|তারপর|\bআর\b)\s*/i).filter(Boolean);
+   const steps=[];let openApp=null,known=0,i0=0;
+   const OPEN=/^(?:please\s+)?(?:open|launch|start)\s+(.+)$|^(.+?)\s*(?:ওপেন|খোলো|খুলো|চালু)\s*(?:করো|কর)?$/i;
+   parts.forEach((pt,idx)=>{
+     pt=pt.trim();let m;
+     if(idx===0&&parts.length>1&&(m=pt.match(OPEN))){openApp=(m[1]||m[2]).trim();known++;return}
+     if(/^(?:go to |open |enter )?(?:the )?(?:my )?downloads?(?: folder| tab| section)?$|^ডাউনলোড(?: ফোল্ডারে| ট্যাবে| সেকশনে)?\s*(?:যাও|যান|খোলো|ওপেন করো)?$|^(?:go to|open) download/i.test(pt)){steps.push('click:Downloads|Download|My Downloads|ডাউনলোড','wait:1200');known++;return}
+     if((m=pt.match(/^(?:please\s+)?(?:play|watch|start)\s+(.+?)(?:\s+(?:movie|anime|episode|video|film))?$/i))&&(parts.length>1||ctx)){steps.push('clickc:'+m[1].trim(),'wait:1500','tclick:Play|PLAY|প্লে|Watch now|Resume');known++;return}
+     if((m=pt.match(/^(.+?)\s*(?:চালাও|প্লে করো|প্লে কর|দেখাও|দেখাও)$/))&&(parts.length>1||ctx)){steps.push('clickc:'+m[1].trim(),'wait:1500','tclick:Play|PLAY|প্লে|Watch now|Resume');known++;return}
+     if(/^(?:please\s+)?(?:scroll(?: down)?|swipe up|নিচে স্ক্রোল(?: করো)?|স্ক্রোল(?: ডাউন)?(?: করো)?|স্ক্রল(?: করো)?|নিচে নামো)$/i.test(pt)&&(ctx||parts.length>1||/^scroll|স্ক্রোল|স্ক্রল/i.test(pt))){steps.push('scroll:down');known++;return}
+     if(/^(?:scroll up|swipe down|উপরে স্ক্রোল(?: করো)?|স্ক্রোল আপ(?: করো)?|উপরে যাও)$/i.test(pt)){steps.push('scroll:up');known++;return}
+     if(/^(?:next|skip)(?: (?:video|reel|short|one))?$|^(?:পরের|নেক্সট)(?: ভিডিও| রিল| রিলস)?(?: দেখাও| চালাও)?$/i.test(pt)&&ctx){steps.push('swipe:up');known++;return}
+     if(/^(?:previous|go to previous)(?: (?:video|reel|short|one))?$|^(?:আগের|প্রিভিয়াস)(?: ভিডিও| রিল| রিলস)?$/i.test(pt)&&ctx){steps.push('swipe:down');known++;return}
+     if(/^(?:open |go to )?(?:reels?|shorts?)$|^(?:রিলস?|শর্টস)(?: ওপেন করো| খোলো| ওপেন)?$/i.test(pt)){steps.push('click:Reels|Shorts|Reel|Short|রিলস');known++;return}
+     if(/^(?:click|open|tap|play)?\s*(?:the\s+)?first (?:video|result|one|item)$|^প্রথম(?: ভিডিও| রেজাল্ট| আইটেম)(?:টা|টি)?(?: ক্লিক করো| ওপেন করো| চালাও| প্লে করো)?$/i.test(pt)){steps.push('first:video');known++;return}
+     if((m=pt.match(/^(?:click|tap|press|select)\s+(?:on\s+)?(.+)$|^(.+?)\s*(?:এ|তে)?\s*(?:ক্লিক|ট্যাপ|চাপ)\s*(?:করো|কর|দাও)$/i))&&(ctx||parts.length>1)){steps.push('clickc:'+(m[1]||m[2]).trim());known++;return}
+     if(/^(?:download (?:this |the )?(?:video|it)|ভিডিও(?:টা|টি)? ডাউনলোড(?: করো| কর)?|ডাউনলোড করো)$/i.test(pt)&&ctx){steps.push('click:Download|ডাউনলোড');known++;return}
+     if((m=pt.match(/^search(?: for)?\s+(.+?)(?:\s+(?:in|on)\s+.+)?$|^(.+?)\s*(?:সার্চ|খোঁজো|খুঁজো)\s*(?:করো|কর)?$/i))&&(parts.length>1||ctx)){steps.push('tclick:Search|সার্চ|Search or type','wait:700','type:'+(m[1]||m[2]).trim(),'wait:400','enter');known++;return}
+     if(/^(?:go )?back$|^পেছনে যাও$|^ব্যাক$/i.test(pt)&&ctx){steps.push('back');known++;return}
+     if(/^(?:go )?(?:to )?(?:the )?home(?: screen)?$|^হোমে যাও$/i.test(pt)&&ctx){steps.push('home');known++;return}
+   });
+   if(known>0&&known===parts.length&&(steps.length||openApp)&&window.NovaNative&&NovaNative.screenDo){
+     const bn=/[\u0980-\u09FF]/.test(sx);
+     if(steps.length&&!NovaNative.accessEnabled()){return{text:bn?'[curious] এটা করতে Settings > Accessibility-তে Nova চালু করতে হবে। Settings-এর বাটন চাপো।':'[curious] To do this I need Nova turned on in Android Settings > Accessibility. Use the button in Nova settings.'}}
+     if(openApp){const k=openApp.replace(/\s+/g,' '),ar=APPNAMES[k]||k;try{NovaNative.launch('open',ar)}catch(e){}if(steps.length)steps.unshift('wait:3500')}
+     if(steps.length){const r=NovaNative.screenDo(steps.join('\n'));if(r!=='OK')return{text:'[curious] Please turn on Nova in Settings > Accessibility first.'}}
+     lastScreenT=Date.now();
+     return{text:bn?'[happy] ঠিক আছে, করছি…':'[happy] On it…'};
+   }}
   /* Play Store: ask first, then open the store, find the app and press Install */
   {const sx=q.trim().replace(/[।.!?]+$/,'');let w;
    if((w=sx.match(/^(?:(?:please|can you)\s+)?(?:install|download|get)\s+(?:the\s+)?(.+?)(?:\s+app)?\s+(?:from|on|in|using|via)\s+(?:the\s+)?play\s?store$/i))||(w=sx.match(/^(?:open\s+)?play\s?store\s+(?:and\s+)?(?:then\s+)?(?:install|download|get)\s+(?:the\s+)?(.+?)(?:\s+app)?$/i))||(w=sx.match(/^(?:প্লে\s?স্টোর(?:ে|\s+থেকে)?\s*)(.+?)\s*(?:অ্যাপ(?:টি)?\s*)?(?:ডাউনলোড|ইনস্টল)\s*(?:করো|কর|দাও|করে দাও)?$/))||(w=sx.match(/^(.+?)\s*(?:অ্যাপ(?:টি)?\s*)?(?:প্লে\s?স্টোর\s*(?:থেকে|এ|ে)?\s*)?(?:ডাউনলোড|ইনস্টল)\s*(?:করো|কর|দাও|করে দাও)$/))){
@@ -860,7 +911,7 @@ function command(q){
   if((o=q.trim().match(/^(?:call|ring|phone)\s+(?![+\d])(.{2,30}?)[.!]?$/i))||(o=q.trim().match(/^(.{2,30}?)\s*কে\s*(?:ফোন|কল)\s*(?:করো|কর|দাও)?[।.!]?$/))){const r=R('call',o[1].trim());if(r)return r}
   if((o=q.trim().match(/^(?:navigate to|directions to|take me to)\s+(.{2,60})$/i))||(o=q.trim().match(/^(.{2,60}?)\s*(?:ম্যাপে দেখাও|ম্যাপে খোঁজো|ম্যাপে খুঁজো)[।.!]?$/))){const r=R('map',o[1].trim());if(r)return r}
   if((o=q.trim().match(/^(?:please\s+)?(?:open|launch|start)\s+(.{2,40}?)[.!]?$/i))||(o=q.trim().match(/^(.{2,40}?)\s*(?:খোলো|খুলো|খুলুন|খুলে দাও|ওপেন করো|ওপেন কর|ওপেন|চালু করো)[।.!]?$/))){
-    const name=o[1].replace(/^(the|app)\s+/i,'').replace(/(অ্যাপ|এপ|app)\s*$/i,'').trim();
+    const name=o[1].replace(/^(the|app)\s+/i,'').replace(/\s+(অ্যাপ|এপ|app)\s*$/i,'').trim();
     if(name&&name.split(/\s+/).length<=3&&window.NovaNative&&NovaNative.launch){const r=runTool('open',name);return{text:r.msg}}
   }
   if((o=q.trim().match(/^(?:search for|search|google|খুঁজো|সার্চ করো)\s+(.{2,100})$/i))||(o=q.trim().match(/^(.{2,100}?)\s*(?:গুগলে সার্চ করো|সার্চ করো|খুঁজে দাও|গুগল করো)[।.!]?$/))){
@@ -1502,7 +1553,7 @@ document.addEventListener('pointerdown',()=>active=Date.now());
 const TOOLTAG=/\[(open|web|search|call|alarm|settings|image|youtube|message|torch|volume|media|map|battery):\s*([^\]]{1,500})\]/gi;
 function toolsIn(text){const out=[];const clean=text.replace(TOOLTAG,(m,k,a)=>{out.push([k.toLowerCase(),a.trim()]);return''}).replace(/\n{3,}/g,'\n\n').trim();return{clean,out}}
 const APPNAMES={'গুগল':'google','ইউটিউব':'youtube','ফেসবুক':'facebook','হোয়াটসঅ্যাপ':'whatsapp','হোয়াটস অ্যাপ':'whatsapp','ক্যামেরা':'camera','জিমেইল':'gmail','জিমেল':'gmail','ক্রোম':'chrome','সেটিংস':'settings','সেটিং':'settings','গ্যালারি':'gallery','ম্যাপ':'maps','মেসেঞ্জার':'messenger','টেলিগ্রাম':'telegram','ইনস্টাগ্রাম':'instagram','ফোন':'phone','ক্যালকুলেটর':'calculator','ঘড়ি':'clock','মেসেজ':'messages','ফাইল':'files','প্লে স্টোর':'play store','ইমো':'imo','বিকাশ':'bkash','নগদ':'nagad','রকেট':'rocket','টিকটক':'tiktok','স্ন্যাপচ্যাট':'snapchat','জুম':'zoom','ভিডিও':'video','মিউজিক':'music','গান':'music','নোট':'notes','নোটস':'notes','ক্যালেন্ডার':'calendar','ব্রাউজার':'browser','ছবি':'gallery','ফটো':'photos','কন্টাক্টস':'contacts','কন্টাক্ট':'contacts','অ্যালার্ম':'clock','আবহাওয়া':'weather','রেকর্ডার':'recorder','লাইট':'flashlight','অনুবাদ':'translate','ড্রাইভ':'drive','লিংকডইন':'linkedin','টুইটার':'x','স্কাইপ':'skype','নেটফ্লিক্স':'netflix','স্পটিফাই':'spotify','ইমেইল':'email','ইমেল':'email'};
-let lastPerson='',lastPersonT=0,pendingPick=null;
+let lastPerson='',lastPersonT=0,pendingPick=null,pendingRepo=0,lastScreenT=0;
 function runTool(kind,arg){
   if(kind==='image')return null;
   if(kind==='call'||kind==='wacall'||kind==='message'){const w=String(arg).split('|')[0].trim();if(w&&!/^[+\d\s-]+$/.test(w)){lastPerson=w;lastPersonT=Date.now()}}
@@ -2223,6 +2274,7 @@ window.__novaWake=cmd=>{
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
 $('accBtn').onclick=()=>{try{NovaNative.openAccessSettings()}catch(e){}};
+setInterval(()=>{try{$('wakeSt').textContent='Hey Nova status: '+(NovaNative.wakeStatus()||'off')}catch(e){}},3000);
 try{$('autoRep').checked=!!(window.NovaNative&&NovaNative.autoReplyOn&&NovaNative.autoReplyOn())}catch(e){}
 $('autoRep').onchange=()=>{try{NovaNative.autoReplySet($('autoRep').checked)}catch(e){}};
 $('askShare').checked=getPref('askShare','1')==='1';$('askShare').onchange=()=>{setPref('askShare',$('askShare').checked?'1':'0');if($('askShare').checked)setPref('shareAlways','')};

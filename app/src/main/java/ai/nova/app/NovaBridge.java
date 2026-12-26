@@ -1225,6 +1225,19 @@ public class NovaBridge {
         }
     }
 
+    /** Runs a short script of screen steps (see NovaAccess.runScript). Returns OK, or ERR:access when the accessibility service is off. */
+    @JavascriptInterface
+    public String screenDo(String steps) {
+        if (!NovaAccess.enabled(act)) return "ERR:access";
+        return NovaAccess.runScript(steps.split("\n")) ? "OK" : "ERR:access";
+    }
+
+    @JavascriptInterface
+    public String screenNote() { return NovaAccess.lastNote; }
+
+    @JavascriptInterface
+    public String wakeStatus() { return WakeService.status; }
+
     /** The names the person calls most, so speech recognition can spell them right. */
     @JavascriptInterface
     public String contactNames() {
