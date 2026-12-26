@@ -1225,6 +1225,20 @@ public class NovaBridge {
         }
     }
 
+    /** The names the person calls most, so speech recognition can spell them right. */
+    @JavascriptInterface
+    public String contactNames() {
+        try {
+            if (act.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "";
+            android.database.Cursor c = act.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}, null, null,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED + " DESC");
+            java.util.LinkedHashSet<String> s = new java.util.LinkedHashSet<>();
+            try { while (c != null && c.moveToNext() && s.size() < 60) { String n = c.getString(0); if (n != null && n.length() < 30) s.add(n.trim()); } } finally { if (c != null) c.close(); }
+            return android.text.TextUtils.join(", ", s);
+        } catch (Exception e) { return ""; }
+    }
+
     @JavascriptInterface
     public boolean autoReplyOn() { return NovaNotif.on(act); }
 
@@ -1428,7 +1442,7 @@ public class NovaBridge {
                     String[] p = arg.split("\\|", -1);
                     String who = p[0].trim(), text = p.length > 1 ? p[1].trim() : "", app = p.length > 2 ? p[2].trim().toLowerCase(Locale.ROOT) : "";
                     String num = numberFor(who);
-                    if ("ERR:perm".equals(num)) return num;
+                    if (num != null && num.startsWith("ERR:")) return num;
                     boolean found = num != null;
                     if (app.contains("whats") && !found && NovaAccess.enabled(act)) {   // not in the contacts: do it by hand in WhatsApp
                         Intent wa = act.getPackageManager().getLaunchIntentForPackage("com.whatsapp");
@@ -1466,7 +1480,7 @@ public class NovaBridge {
                             return "OK:" + who + "|steps";
                         }
                     }
-                    if ("ERR:perm".equals(num)) return num;
+                    if (num != null && num.startsWith("ERR:")) return num;
                     if (num == null) return "ERR:nocontact";
                     i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + whatsDigits(num)));
                     boolean auto = NovaAccess.enabled(act);
@@ -1478,7 +1492,7 @@ public class NovaBridge {
                     String num = arg.replaceAll("[^0-9+]", "");
                     if (!arg.matches("[0-9+\\s-]+")) {
                         String n2 = numberFor(arg);
-                        if ("ERR:perm".equals(n2)) return n2;
+                        if (n2 != null && n2.startsWith("ERR:")) return n2;
                         if (n2 == null) return "ERR:nocontact";
                         num = n2.replaceAll("[^0-9+]", "");
                         done = arg;
@@ -1567,6 +1581,8 @@ public class NovaBridge {
                     null, null,
                     android.provider.ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED + " DESC");
             String best = null; int bestSc = 0;
+            java.util.LinkedHashMap<String, Integer> cand = new java.util.LinkedHashMap<>();
+            java.util.LinkedHashMap<String, String> candNum = new java.util.LinkedHashMap<>();
             String wl = who.toLowerCase(Locale.ROOT), wk = skel(who);
             try {
                 while (c != null && c.moveToNext()) {
@@ -1590,10 +1606,20 @@ public class NovaBridge {
                             }
                         }
                     }
+                    if (sc > 0) { String key = nm.trim(); if (!cand.containsKey(key) || cand.get(key) < sc) { cand.put(key, sc); if (!candNum.containsKey(key)) candNum.put(key, c.getString(0)); } }
                     if (sc > bestSc) { bestSc = sc; best = c.getString(0); }
                 }
             } finally { if (c != null) c.close(); }
-            if (best != null) return best;
+            if (best != null) {
+                java.util.List<String> close = new java.util.ArrayList<>();
+                for (java.util.Map.Entry<String, Integer> e : cand.entrySet()) if (e.getValue() >= bestSc - 10 && bestSc < 100) close.add(e.getKey());
+                if (close.size() > 1) {
+                    StringBuilder sb = new StringBuilder("ERR:multi:");
+                    for (int z = 0; z < close.size() && z < 5; z++) sb.append(z > 0 ? "|" : "").append(close.get(z));
+                    return sb.toString();
+                }
+                return best;
+            }
         } catch (Exception ignored) { }
         return null;
     }

@@ -393,7 +393,7 @@ class RecSR{
       const chunks=[];let heard=0,quiet=0,spoke=false,noise=smartStt()?0.02:9,frames=0,total=0,voiced=0;const t0=Date.now();
       const txSmart=async(wav,ms)=>{
         let text='',ok=false,low=false,noSpeech=false,conf=1;
-        const hint=novaStt.vocab(getPref('vocab',''),(chats[cur]||[]).filter(m=>m.role==='user').map(m=>m.text));
+        const hint=novaStt.vocab(getPref('vocab','')+(contactHint()?', '+contactHint():''),(chats[cur]||[]).filter(m=>m.role==='user').map(m=>m.text));
         const pref=getPref('sttlang','auto');
         if(hasGroq()){
           try{
@@ -485,7 +485,7 @@ class RecSR{
         else{quiet+=dur;if(!spoke)heard=0}
         if(me.force)finish();
         else if(me.dictate){if(total>110000)finish();else if(spoke&&!busyI&&Date.now()-lastI>2400+total/12)interim()}
-        else if(spoke&&quiet>=(smartStt()?(voiced<1500?1300:1700):1500))finish();   /* longer pauses are allowed inside long sentences */
+        else if(spoke&&quiet>=(smartStt()?(voiced<1500?850:1100):1000))finish();   /* longer pauses are allowed inside long sentences */
         else if(!spoke&&Date.now()-t0>12000)finish();
         else if(total>40000)finish();
         if(!spoke&&chunks.length>8)chunks.shift();   /* keep only a little before the speech starts */
@@ -746,8 +746,31 @@ function smallTalk(q){
   return null;
 }
 const RECALL=/what (?:were we|did we|have we|was i) (?:talk|talking|discuss|chat|saying)|what was (?:i|we) (?:saying|talking)|remind me what we|আমরা (?:একটু আগে )?(?:কী|কি) (?:নিয়ে )?(?:কথা|আলোচনা)|একটু আগে (?:কী|কি) (?:নিয়ে )?(?:কথা|বলছিলাম)|কী নিয়ে কথা/i;
+function pickFrom(q){
+  if(!pendingPick||Date.now()-pendingPick.t>120000)return null;
+  const n=pendingPick.names,s=q.toLowerCase().replace(/[।.!?]/g,'').trim();
+  const ord=[/^(?:1|one|first|১|প্রথম|পহেলা)/,/^(?:2|two|second|২|দ্বিতীয়|দুই)/,/^(?:3|three|third|৩|তৃতীয়|তিন)/,/^(?:4|four|fourth|৪|চার)/,/^(?:5|five|fifth|৫|পাঁচ)/];
+  let k=ord.findIndex((r,i)=>i<n.length&&r.test(s));
+  if(k<0){const hits=n.map((x,i)=>[i,x.toLowerCase().split(/\s+/).filter(w=>w.length>1&&s.includes(w)).length]).filter(a=>a[1]>0).sort((a,b)=>b[1]-a[1]);if(hits.length&&(hits.length===1||hits[0][1]>hits[1][1]))k=hits[0][0]}
+  if(k<0)return null;
+  const p=pendingPick;pendingPick=null;
+  const parts=String(p.arg).split('|');parts[0]=n[k];
+  return runTool(p.kind,parts.join('|'));
+}
+let ctHint=null;
+function contactHint(){if(ctHint===null){try{ctHint=(window.NovaNative&&NovaNative.contactNames&&NovaNative.contactNames())||''}catch(e){ctHint=''}}return ctHint}
 function command(q){
   q=String(q).trim().replace(/^(?:(?:hey |ok |okay )?nova[,.]?\s*|i\s+(?:say|said|want you to|want to|told you to)\s+|please\s+|can you\s+|could you\s+|now\s+)+/i,'');
+  {const pk=pickFrom(q);if(pk)return{text:pk.msg}}
+  {const h=chats[cur]||[],s0=q.replace(/[।.!?]+$/,'').trim();
+   if(/^(?:please\s+)?(?:say\s+(?:that|it)\s+again|repeat(?:\s+(?:that|it))?(?:\s+please)?|once more|what did you say|আবার বলো|আবার বল|আবারও বলো|আবারো বলো|আরেকবার বলো|আরেকবার বল|কী বললে|কি বললে)$/i.test(s0)){
+     const a=[...h].reverse().find(m=>m.role==='assistant'&&m.text);
+     if(a)return{text:a.text.replace(/^\s*\[[a-z]+\]\s*/i,'[happy] ')};
+   }
+   if(/^(?:please\s+)?(?:do\s+(?:that|it)\s+again|again|one more time|try again|আবার করো|আবার কর|আবারও করো|আবারো করো|আরেকবার করো|আবার চেষ্টা করো)$/i.test(s0)){
+     const us=h.filter(m=>m.role==='user'&&m.text);
+     for(let i=us.length-2;i>=0;i--){const pv=us[i].text;if(!/^(?:please\s+)?(?:say\s+(?:that|it)\s+again|repeat|again|do\s+(?:that|it)\s+again)/i.test(pv)){q=pv;break}}
+   }}
   const st=smallTalk(q);if(st)return st;
   if(!hasAI()&&RECALL.test(q)){
     const c=(chats[cur]||[]).filter(m=>m.role==='user'&&m.text).slice(0,-1).slice(-4).map(m=>'“'+m.text.slice(0,80)+'”');
@@ -1479,13 +1502,18 @@ document.addEventListener('pointerdown',()=>active=Date.now());
 const TOOLTAG=/\[(open|web|search|call|alarm|settings|image|youtube|message|torch|volume|media|map|battery):\s*([^\]]{1,500})\]/gi;
 function toolsIn(text){const out=[];const clean=text.replace(TOOLTAG,(m,k,a)=>{out.push([k.toLowerCase(),a.trim()]);return''}).replace(/\n{3,}/g,'\n\n').trim();return{clean,out}}
 const APPNAMES={'গুগল':'google','ইউটিউব':'youtube','ফেসবুক':'facebook','হোয়াটসঅ্যাপ':'whatsapp','হোয়াটস অ্যাপ':'whatsapp','ক্যামেরা':'camera','জিমেইল':'gmail','জিমেল':'gmail','ক্রোম':'chrome','সেটিংস':'settings','সেটিং':'settings','গ্যালারি':'gallery','ম্যাপ':'maps','মেসেঞ্জার':'messenger','টেলিগ্রাম':'telegram','ইনস্টাগ্রাম':'instagram','ফোন':'phone','ক্যালকুলেটর':'calculator','ঘড়ি':'clock','মেসেজ':'messages','ফাইল':'files','প্লে স্টোর':'play store','ইমো':'imo','বিকাশ':'bkash','নগদ':'nagad','রকেট':'rocket','টিকটক':'tiktok','স্ন্যাপচ্যাট':'snapchat','জুম':'zoom','ভিডিও':'video','মিউজিক':'music','গান':'music','নোট':'notes','নোটস':'notes','ক্যালেন্ডার':'calendar','ব্রাউজার':'browser','ছবি':'gallery','ফটো':'photos','কন্টাক্টস':'contacts','কন্টাক্ট':'contacts','অ্যালার্ম':'clock','আবহাওয়া':'weather','রেকর্ডার':'recorder','লাইট':'flashlight','অনুবাদ':'translate','ড্রাইভ':'drive','লিংকডইন':'linkedin','টুইটার':'x','স্কাইপ':'skype','নেটফ্লিক্স':'netflix','স্পটিফাই':'spotify','ইমেইল':'email','ইমেল':'email'};
-let lastPerson='',lastPersonT=0;
+let lastPerson='',lastPersonT=0,pendingPick=null;
 function runTool(kind,arg){
   if(kind==='image')return null;
   if(kind==='call'||kind==='wacall'||kind==='message'){const w=String(arg).split('|')[0].trim();if(w&&!/^[+\d\s-]+$/.test(w)){lastPerson=w;lastPersonT=Date.now()}}
   if(kind==='open'){const k=arg.trim().replace(/\s+/g,' ');if(APPNAMES[k])arg=APPNAMES[k]}
   let r='ERR';try{r=window.NovaNative&&NovaNative.launch?NovaNative.launch(kind,arg):'ERR'}catch(e){}
   if(r==='ERR:perm')return{ok:false,msg:'Allow the Contacts permission on the popup, then say it again.'};
+  if(r.startsWith('ERR:multi:')){
+    const names=r.slice(10).split('|');pendingPick={kind,arg,names,t:Date.now()};
+    const bn=/[\u0980-\u09FF]/.test(arg);
+    return{ok:false,msg:(bn?'একাধিক পাওয়া গেছে: ':'I found more than one: ')+names.join(bn?' নাকি ':' or ')+(bn?'। কোনটা?':'. Which one?')};
+  }
   if(r==='ERR:nocontact')return{ok:false,msg:'I could not find "'+arg+'" in your contacts.'};
   if(kind==='message'&&r.startsWith('OK:?'))return{ok:true,msg:'"'+r.slice(4)+'" is not in your contacts. Message opened; choose the person and press send.'};
   if((kind==='message'||kind==='wacall')&&/\|steps$/.test(r))return{ok:true,msg:'Opening WhatsApp, searching for '+r.slice(3).replace('|steps','')+', then '+(kind==='wacall'?'calling':'sending your message')+' step by step…'};
@@ -1888,7 +1916,7 @@ function liveHear(t,low){
   const full=(liveFrag?liveFrag+' ':'')+t;
   if(novaStt.incomplete(t)&&full.split(' ').length<60){
     liveFrag=full;$('cap').textContent=full+' …';
-    liveFragT=setTimeout(()=>{const x=liveFrag;liveFrag='';if(x)send(x)},3000);   /* nothing more came: send what was said */
+    liveFragT=setTimeout(()=>{const x=liveFrag;liveFrag='';if(x)send(x)},1800);   /* nothing more came: send what was said */
     return;
   }
   liveFrag='';send(full);
