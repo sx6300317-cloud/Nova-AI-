@@ -60,9 +60,9 @@ final class BargeMon {
                 double rms = Math.sqrt(s / r) / 32768.0;
                 n++;
                 if (n <= 20) { base = Math.max(base, rms); continue; }   // first 0.4 s: what Nova's own voice leaves after echo removal
-                double thr = Math.max(0.015, base * 1.8);
-                hot = rms > thr ? hot + 1 : Math.max(0, hot - 1);
-                if (hot >= 10) {
+                double thr = Math.max(0.03, base * 2.2);
+                hot = rms > thr ? hot + 1 : Math.max(0, hot - 2);
+                if (hot >= 14) {
                     run = false;
                     bridge.js("window.__novaBarge&&window.__novaBarge()");
                 }

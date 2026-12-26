@@ -460,6 +460,7 @@ class RecSR{
         if(finished)return;finished=true;cleanup();
         if(me.dead)return;
         if(!spoke){me.onend&&me.onend();return}
+        if(voiced<320){me.onend&&me.onend();return}   /* a click or bump is not speech */
         me.onspeechend&&me.onspeechend();
         me.onwait&&me.onwait();
         if(!voiceOk(flat(chunks),ctx.sampleRate)){$('cap').textContent='That did not sound like you, so I ignored it.';me.onend&&me.onend();return}
@@ -479,10 +480,10 @@ class RecSR{
         if(window.__lvl)window.__lvl(rms);
         frames++;
         let thr;
-        if(smartStt()){noise=rms<noise?rms:noise*1.01+0.00002;thr=Math.max(0.004,Math.min(noise*2.5,0.05))}   /* background level follows the quietest moments */
-        else{if(frames<=6)noise=Math.min(noise,rms);thr=Math.max(0.005,Math.min(noise,0.05)*2.2)}
+        if(smartStt()){noise=rms<noise?rms:noise*1.01+0.00002;thr=Math.max(0.01,Math.min(noise*2.8,0.06))}   /* background level follows the quietest moments */
+        else{if(frames<=6)noise=Math.min(noise,rms);thr=Math.max(0.01,Math.min(noise,0.05)*2.4)}
         chunks.push(new Float32Array(d));total+=dur;
-        if(rms>thr){heard+=dur;voiced+=dur;quiet=0;if(!spoke&&heard>=80){spoke=true;me.onspeechstart&&me.onspeechstart()}}
+        if(rms>thr){heard+=dur;voiced+=dur;quiet=0;if(!spoke&&heard>=260){spoke=true;me.onspeechstart&&me.onspeechstart()}}
         else{quiet+=dur;if(!spoke)heard=0}
         if(me.force)finish();
         else if(me.dictate){if(total>110000)finish();else if(spoke&&!busyI&&Date.now()-lastI>2400+total/12)interim()}
@@ -810,7 +811,7 @@ function command(q){
      askYes('Create repository?','Nova will type the name "'+nm+'" on the GitHub page and press "Create repository". Allow?').then(ok=>{
        if(!ok){reply('OK, I did not create it.');return}
        const r=NovaNative.screenDo(['wait:2500','type:'+nm,'wait:1200','scroll:down','wait:800','click:Create repository'].join('\n'));
-       reply(r==='OK'?'[happy] Creating "'+nm+'" now… (you must already be signed in to GitHub in your browser)':'[curious] Turn on Nova in Settings > Accessibility so I can fill the page.');
+       if(r==='OK')watchScreen();reply(r==='OK'?'[happy] Creating "'+nm+'" now… (you must already be signed in to GitHub in your browser)':'[curious] Turn on Nova in Settings > Accessibility so I can fill the page.');
      });
      return{text:'[curious] I need your OK first to create "'+nm+'"…'};
    }
@@ -847,7 +848,7 @@ function command(q){
      const bn=/[\u0980-\u09FF]/.test(sx);
      if(steps.length&&!NovaNative.accessEnabled()){return{text:bn?'[curious] এটা করতে Settings > Accessibility-তে Nova চালু করতে হবে। Settings-এর বাটন চাপো।':'[curious] To do this I need Nova turned on in Android Settings > Accessibility. Use the button in Nova settings.'}}
      if(openApp){const k=openApp.replace(/\s+/g,' '),ar=APPNAMES[k]||k;try{NovaNative.launch('open',ar)}catch(e){}if(steps.length)steps.unshift('wait:3500')}
-     if(steps.length){const r=NovaNative.screenDo(steps.join('\n'));if(r!=='OK')return{text:'[curious] Please turn on Nova in Settings > Accessibility first.'}}
+     if(steps.length){const r=NovaNative.screenDo(steps.join('\n'));if(r!=='OK')return{text:'[curious] Please turn on Nova in Settings > Accessibility first.'};watchScreen()}
      lastScreenT=Date.now();
      return{text:bn?'[happy] ঠিক আছে, করছি…':'[happy] On it…'};
    }}
@@ -1553,7 +1554,21 @@ document.addEventListener('pointerdown',()=>active=Date.now());
 const TOOLTAG=/\[(open|web|search|call|alarm|settings|image|youtube|message|torch|volume|media|map|battery):\s*([^\]]{1,500})\]/gi;
 function toolsIn(text){const out=[];const clean=text.replace(TOOLTAG,(m,k,a)=>{out.push([k.toLowerCase(),a.trim()]);return''}).replace(/\n{3,}/g,'\n\n').trim();return{clean,out}}
 const APPNAMES={'গুগল':'google','ইউটিউব':'youtube','ফেসবুক':'facebook','হোয়াটসঅ্যাপ':'whatsapp','হোয়াটস অ্যাপ':'whatsapp','ক্যামেরা':'camera','জিমেইল':'gmail','জিমেল':'gmail','ক্রোম':'chrome','সেটিংস':'settings','সেটিং':'settings','গ্যালারি':'gallery','ম্যাপ':'maps','মেসেঞ্জার':'messenger','টেলিগ্রাম':'telegram','ইনস্টাগ্রাম':'instagram','ফোন':'phone','ক্যালকুলেটর':'calculator','ঘড়ি':'clock','মেসেজ':'messages','ফাইল':'files','প্লে স্টোর':'play store','ইমো':'imo','বিকাশ':'bkash','নগদ':'nagad','রকেট':'rocket','টিকটক':'tiktok','স্ন্যাপচ্যাট':'snapchat','জুম':'zoom','ভিডিও':'video','মিউজিক':'music','গান':'music','নোট':'notes','নোটস':'notes','ক্যালেন্ডার':'calendar','ব্রাউজার':'browser','ছবি':'gallery','ফটো':'photos','কন্টাক্টস':'contacts','কন্টাক্ট':'contacts','অ্যালার্ম':'clock','আবহাওয়া':'weather','রেকর্ডার':'recorder','লাইট':'flashlight','অনুবাদ':'translate','ড্রাইভ':'drive','লিংকডইন':'linkedin','টুইটার':'x','স্কাইপ':'skype','নেটফ্লিক্স':'netflix','স্পটিফাই':'spotify','ইমেইল':'email','ইমেল':'email'};
-let lastPerson='',lastPersonT=0,pendingPick=null,pendingRepo=0,lastScreenT=0;
+let lastPerson='',lastPersonT=0,pendingPick=null,pendingRepo=0,lastScreenT=0,screenWatch=0;
+function watchScreen(){
+  clearInterval(screenWatch);let n=0;
+  screenWatch=setInterval(()=>{
+    try{
+      const s=NovaNative.screenNote()||'';n++;
+      if(s==='done'||n>40){clearInterval(screenWatch);return}
+      if(s.startsWith('stuck:')){
+        clearInterval(screenWatch);
+        const st=s.slice(6),m=st.match(/^(\w+):(.*)$/),what=m?(m[1].includes('click')?'could not find "'+m[2].split('|')[0]+'" on the screen':m[1]==='type'?'could not find a text box to type in':m[1]==='first'?'could not find the first item':'could not do the step "'+st+'"'):'got stuck';
+        reply('[sad] I '+what+'. Tell me the exact name of the button, or do that step yourself and say the next command.');
+      }
+    }catch(e){clearInterval(screenWatch)}
+  },1500);
+}
 function runTool(kind,arg){
   if(kind==='image')return null;
   if(kind==='call'||kind==='wacall'||kind==='message'){const w=String(arg).split('|')[0].trim();if(w&&!/^[+\d\s-]+$/.test(w)){lastPerson=w;lastPersonT=Date.now()}}
@@ -1891,7 +1906,7 @@ async function bargeStart(){
       const d=e.inputBuffer.getChannelData(0);let s=0,c=0;for(let i=0;i<d.length;i+=2){s+=d[i]*d[i];c++}
       const r=Math.sqrt(s/c);n++;
       if(n<=8){base=Math.max(base,r);return}   /* the first moments are Nova's own voice coming back into the microphone */
-      hot=r>Math.max(0.02,base*1.8)?hot+1:Math.max(0,hot-1);
+      hot=r>Math.max(0.03,base*2.2)?hot+1:Math.max(0,hot-2);
       if(hot>=4){bargeStop();interrupted()}
     };
     m.cb=k.fn;
@@ -1998,8 +2013,10 @@ function openLive(){$('live').hidden=false;try{$('liveLog').innerHTML=''}catch(e
   }catch(e){}
   if(window.NovaNative&&!(hasGemini()||hasGroq()))$('cap').textContent='For silent listening (no beep) add a free Gemini or Groq key in Settings, Connectors.';
   if(!greetLive())listen('live')}
+let skipGreet=false;
 function greetLive(){
   try{
+    if(skipGreet)return false;
     if(!synth)return false;
     const bn=/^bn/i.test($('lang').value||''),h=new Date().getHours();
     const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -2269,8 +2286,10 @@ $('wake').onchange=()=>{
 };
 window.__novaWake=cmd=>{
   cmd=String(cmd||'').trim();
-  if($('live').hidden)openLive();
+  /* "Hey Nova" = open live chat and step aside, exactly like opening Live and leaving the app: the floating bar listens and does the work */
+  if($('live').hidden){skipGreet=cmd.length>1;openLive();skipGreet=false}
   if(cmd.length>1)setTimeout(()=>send(cmd),1300);
+  setTimeout(()=>{try{NovaNative.sendToBack()}catch(e){}},cmd.length>1?3500:2600);
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
 $('accBtn').onclick=()=>{try{NovaNative.openAccessSettings()}catch(e){}};

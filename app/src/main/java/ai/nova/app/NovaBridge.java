@@ -1225,6 +1225,12 @@ public class NovaBridge {
         }
     }
 
+    /** Puts Nova behind the app the person was using, leaving the floating live bar on screen. */
+    @JavascriptInterface
+    public void sendToBack() {
+        act.runOnUiThread(new Runnable() { @Override public void run() { try { act.moveTaskToBack(true); } catch (Exception ignored) { } } });
+    }
+
     /** Runs a short script of screen steps (see NovaAccess.runScript). Returns OK, or ERR:access when the accessibility service is off. */
     @JavascriptInterface
     public String screenDo(String steps) {
