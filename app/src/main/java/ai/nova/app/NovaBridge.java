@@ -1226,6 +1226,12 @@ public class NovaBridge {
     }
 
     @JavascriptInterface
+    public boolean wakeFreeOn() { return NovaNotif.prefs(act).getBoolean("freeai", true); }
+
+    @JavascriptInterface
+    public void wakeFreeSet(boolean on) { NovaNotif.prefs(act).edit().putBoolean("freeai", on).apply(); }
+
+    @JavascriptInterface
     public String lockScreen() { return NovaAccess.lockScreen() ? "OK" : "ERR:access"; }
 
     /** True while another app (a video, music) is making sound, so the page can tell it from the person talking. */
@@ -1323,6 +1329,7 @@ public class NovaBridge {
         try {
             if (dataUrl == null || !dataUrl.startsWith("data:image") || dataUrl.length() > 3000000) { LiveService.face = null; return; }
             LiveService.face = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.DEFAULT);
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(new java.io.File(act.getFilesDir(), "face.img"))) { fo.write(LiveService.face); } catch (Exception ignored) { }
         } catch (Exception e) { LiveService.face = null; }
     }
 

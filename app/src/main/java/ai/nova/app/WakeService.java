@@ -111,6 +111,7 @@ public class WakeService extends Service {
     public void onDestroy() {
         try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) { }
         stopListening();
+        try { if (logoView != null) ((android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE)).removeView(logoView); } catch (Throwable ignored) { }
         if (inst == this) inst = null;
         super.onDestroy();
     }
@@ -145,12 +146,13 @@ public class WakeService extends Service {
             kws = new VoskWake(this, new VoskWake.Cb() {
                 @Override public void onWake(final String rest) { main.post(new Runnable() { @Override public void run() { wake(rest); } }); }
                 @Override public void onHeard() {
+                    showLogo("Listening…");
                     status = "Heard Hey Nova at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date());
                     try { ((android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(90); } catch (Throwable ignored) { }
                 }
                 @Override public String handle(String text) { return brain(text); }
                 @Override public void speak(String t) { say(t); }
-                @Override public void onDone() { main.post(new Runnable() { @Override public void run() { kws = null; listening = false; status = "Finished talking (app closed)"; refresh(); } }); }
+                @Override public void onDone() { main.post(new Runnable() { @Override public void run() { hideLogo(); kws = null; listening = false; status = "Finished talking (app closed)"; refresh(); } }); }
                 @Override public void onFail() { main.post(new Runnable() { @Override public void run() { kws = null; if (listening) { if (SpeechRecognizer.isRecognitionAvailable(WakeService.this)) beginRound(); } } }); }
             });
             status = "Offline spotter listening for \"Hey Nova\"";
@@ -168,6 +170,7 @@ public class WakeService extends Service {
     private final java.util.ArrayList<String[]> hist = new java.util.ArrayList<>();
 
     private void say(String text) {
+        showLogo("Speaking…");
         try {
             if (tts == null) {
                 final java.util.concurrent.CountDownLatch init = new java.util.concurrent.CountDownLatch(1);
@@ -186,27 +189,32 @@ public class WakeService extends Service {
             tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "nova");
             done.await(25, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Throwable ignored) { }
+        showLogo("Listening…");
     }
 
     /** One turn without the app: quick commands, goodbyes, or a short AI answer. Returns null when only the full app can do it. */
     private String brain(String text) {
+        showLogo("Thinking…");
         String s = text.toLowerCase(Locale.ROOT).trim();
+        String off = offlineAnswer(s);
+        if (off != null) return off;
         if (s.matches("^(?:(?:ok|okay|thanks|thank you|that is all|that's all|nothing|never ?mind|bye|goodbye|stop|cancel)[ ,.!]*)+$")) return "\u0001bye";
         String note = QuickCmd.run(this, text);
         if (note != null) { status = note + " (app closed)"; return note + "."; }
         if (s.matches(".*\\b(message|send|whatsapp|scroll|click|tap|install|download|github|repository|reels?)\\b.*")) return null;
         String key = "";
         try { Vault v = new Vault(this); key = v.has("groq") ? v.get("groq") : Secrets.groq(); } catch (Throwable ignored) { }
-        if (key == null || key.isEmpty()) return "I need a Groq key in Nova settings to answer questions while the app is closed.";
+        boolean free = key == null || key.isEmpty();
+        if (free && !NovaNotif.prefs(this).getBoolean("freeai", true)) return "I need a Groq key, or allow the free online AI in Nova settings, to answer questions.";
         try {
             org.json.JSONArray msgs = new org.json.JSONArray();
             msgs.put(new org.json.JSONObject().put("role", "system").put("content", "You are Nova, a friendly voice assistant made for Sifat. Answer in one or two short plain sentences, spoken style, no lists, no emojis, no tags."));
             for (String[] h : hist) msgs.put(new org.json.JSONObject().put("role", h[0]).put("content", h[1]));
             msgs.put(new org.json.JSONObject().put("role", "user").put("content", text));
-            org.json.JSONObject body = new org.json.JSONObject().put("model", "llama-3.3-70b-versatile").put("max_tokens", 150).put("messages", msgs);
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://api.groq.com/openai/v1/chat/completions").openConnection();
+            org.json.JSONObject body = new org.json.JSONObject().put("model", free ? "openai" : "llama-3.3-70b-versatile").put("max_tokens", 150).put("messages", msgs);
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(free ? "https://text.pollinations.ai/openai" : "https://api.groq.com/openai/v1/chat/completions").openConnection();
             c.setConnectTimeout(10000); c.setReadTimeout(25000); c.setRequestMethod("POST"); c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Authorization", "Bearer " + key);
+            c.setRequestProperty("Content-Type", "application/json"); if (!free) c.setRequestProperty("Authorization", "Bearer " + key);
             try (java.io.OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes("UTF-8")); }
             if (c.getResponseCode() != 200) return "Sorry, my answer service did not respond.";
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
@@ -217,6 +225,88 @@ public class WakeService extends Service {
             while (hist.size() > 8) hist.remove(0);
             return a.isEmpty() ? "Sorry, I have no answer for that." : a;
         } catch (Throwable e) { return "Sorry, I could not reach the internet."; }
+    }
+
+    private String offlineAnswer(String s) {
+        s = s.replaceAll("[.!?,]+$", "");
+        if (s.matches(".*\\bwhat(?:'s| is)? the time\\b.*|.*\\bwhat time is it\\b.*|.*\\bcurrent time\\b.*|^time$"))
+            return "It is " + new java.text.SimpleDateFormat("h:mm a", Locale.US).format(new java.util.Date()) + ".";
+        if (s.matches(".*\\b(today'?s date|what is the date|what'?s the date|what day is it|which day is it)\\b.*"))
+            return "Today is " + new java.text.SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(new java.util.Date()) + ".";
+        if (s.matches(".*\\bbattery\\b.*")) {
+            try { int p = ((android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE)).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY); return "Your battery is at " + p + " percent."; } catch (Throwable ignored) { }
+        }
+        if (s.matches(".*\\b(who are you|your name|what are you)\\b.*")) return "I am Nova, Sifat's AI assistant.";
+        if (s.matches(".*\\b(who (?:made|created|built) you|your creator)\\b.*")) return "Sifat created me.";
+        if (s.matches("^(?:hi|hello|hey)(?: nova)?$")) return "Hi! How can I help?";
+        if (s.matches("^how are you(?: today)?$")) return "I am great, thanks! What can I do for you?";
+        return null;
+    }
+
+    // ---- the Nova logo and a status word, shown over the screen while Nova is talking ----
+    private android.view.View logoView;
+    private android.widget.TextView logoText;
+
+    private void showLogo(final String label) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(WakeService.this)) return;
+                    android.view.WindowManager wm = (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                    if (logoView == null) {
+                        float d = getResources().getDisplayMetrics().density;
+                        android.widget.LinearLayout box = new android.widget.LinearLayout(WakeService.this);
+                        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+                        box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+                        android.widget.ImageView iv = new android.widget.ImageView(WakeService.this);
+                        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                        g.setColor(android.graphics.Color.WHITE);
+                        g.setStroke((int) (2 * d), android.graphics.Color.WHITE);
+                        iv.setBackground(g);
+                        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                        iv.setClipToOutline(true);
+                        iv.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                        android.graphics.Bitmap bm = null;
+                        try { bm = android.graphics.BitmapFactory.decodeFile(new java.io.File(getFilesDir(), "face.img").getAbsolutePath()); } catch (Throwable ignored) { }
+                        if (bm == null) {
+                            android.graphics.drawable.Drawable ic = getPackageManager().getApplicationIcon(getPackageName());
+                            bm = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888);
+                            android.graphics.Canvas cv = new android.graphics.Canvas(bm);
+                            ic.setBounds(0, 0, 192, 192); ic.draw(cv);
+                        }
+                        iv.setImageBitmap(bm);
+                        box.addView(iv, new android.widget.LinearLayout.LayoutParams((int) (64 * d), (int) (64 * d)));
+                        logoText = new android.widget.TextView(WakeService.this);
+                        logoText.setTextColor(android.graphics.Color.WHITE);
+                        logoText.setTextSize(12);
+                        logoText.setShadowLayer(4, 0, 0, android.graphics.Color.BLACK);
+                        box.addView(logoText);
+                        android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                                android.view.WindowManager.LayoutParams.WRAP_CONTENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                                Build.VERSION.SDK_INT >= 26 ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : android.view.WindowManager.LayoutParams.TYPE_PHONE,
+                                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                                android.graphics.PixelFormat.TRANSLUCENT);
+                        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+                        lp.y = (int) (48 * d);
+                        wm.addView(box, lp);
+                        logoView = box;
+                        iv.animate().scaleX(1.12f).scaleY(1.12f).setDuration(700).withEndAction(new Runnable() { @Override public void run() { } }).start();
+                    }
+                    logoText.setText(label);
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    private void hideLogo() {
+        main.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (logoView != null) { ((android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE)).removeView(logoView); logoView = null; }
+                } catch (Throwable ignored) { logoView = null; }
+            }
+        });
     }
 
     private void stopListening() {
@@ -283,6 +373,7 @@ public class WakeService extends Service {
 
     private void wake(String rest) {
         stopListening();
+        hideLogo();
         status = "Heard Hey Nova at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()) + (rest == null || rest.isEmpty() ? "" : " + \"" + rest + "\"");
         try { ((android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(90); } catch (Throwable ignored) { }
         // simple commands are done right here, so the app does not need to be open or in the background at all
