@@ -1214,6 +1214,8 @@ public class NovaBridge {
                     i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + pkg)); break;
                 case "popup":
                     i = new Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", pkg); break;
+                case "assistant":
+                    i = new Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS); break;
                 case "autostart":
                     i = new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"); break;
                 default:
@@ -1251,6 +1253,8 @@ public class NovaBridge {
             android.os.PowerManager pm = (android.os.PowerManager) act.getSystemService(Context.POWER_SERVICE);
             s.append(",battery=").append(pm != null && pm.isIgnoringBatteryOptimizations(act.getPackageName()) ? 1 : 0);
             s.append(",access=").append(NovaAccess.enabled(act) ? 1 : 0);
+            String va = android.provider.Settings.Secure.getString(act.getContentResolver(), "assistant");
+            s.append(",assistant=").append(va != null && va.startsWith(act.getPackageName() + "/") ? 1 : 0);
         } catch (Exception e) { return ""; }
         return s.toString();
     }
