@@ -327,7 +327,7 @@ public class WakeService extends Service {
                         android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
                                 android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT, type, fl, android.graphics.PixelFormat.TRANSLUCENT);
                         lp.gravity = android.view.Gravity.BOTTOM;
-                        lp.leftMargin = (int) (14 * d); lp.rightMargin = (int) (14 * d); lp.y = (int) (26 * d);
+                        lp.y = (int) (26 * d);
                         lp.horizontalMargin = 0.03f;
                         wm.addView(row, lp);
                         logoView = row;
