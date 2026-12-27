@@ -25,7 +25,7 @@ final class QuickCmd {
             if (pkg != null) {
                 try {
                     Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
-                    if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); c.startActivity(i); return "Opened " + m.group(1).trim(); }
+                    if (i != null) { return launch(c, i, m.group(1).trim()) + "Opening " + m.group(1).trim(); }
                 } catch (Exception ignored) { }
             }
         }
@@ -43,12 +43,10 @@ final class QuickCmd {
                     Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + d)).setPackage("com.whatsapp").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     if (i.resolveActivity(c.getPackageManager()) == null) return null;
                     NovaAccess.arm("video".equals(m.group(1)) ? "video" : "voice");
-                    c.startActivity(i);
-                    return "WhatsApp call to " + who;
+                    return launch(c, i, "WhatsApp") + "WhatsApp call to " + who;
                 }
                 boolean can = c.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
-                c.startActivity(new Intent(can ? Intent.ACTION_CALL : Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode(num))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                return "Calling " + who;
+                return launch(c, new Intent(can ? Intent.ACTION_CALL : Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode(num))), "the call") + "Calling " + who;
             } catch (Exception e) { return null; }
         }
         // torch
@@ -68,8 +66,7 @@ final class QuickCmd {
                 Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + android.net.Uri.encode(m.group(1)))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 i.setPackage("com.google.android.youtube");
                 if (i.resolveActivity(c.getPackageManager()) == null) i.setPackage(null);
-                c.startActivity(i);
-                return "YouTube search " + m.group(1);
+                return launch(c, i, "YouTube") + "Searching YouTube for " + m.group(1);
             } catch (Exception e) { return null; }
         }
         // volume
@@ -82,6 +79,42 @@ final class QuickCmd {
             } catch (Exception e) { return null; }
         }
         return null;
+    }
+
+    /** Xiaomi/HyperOS blocks opening apps from the background unless "Display pop-up windows while running in the background" is allowed. */
+    static boolean miuiBlocked(Context c) {
+        try {
+            String mf = android.os.Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+            if (!(mf.contains("xiaomi") || mf.contains("redmi") || mf.contains("poco"))) return false;
+            android.app.AppOpsManager am = (android.app.AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE);
+            java.lang.reflect.Method m = android.app.AppOpsManager.class.getMethod("checkOpNoThrow", int.class, int.class, String.class);
+            int r = (Integer) m.invoke(am, 10021, android.os.Process.myUid(), c.getPackageName());
+            return r != android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Starts it (through the accessibility service when it is on, which the phone trusts more). If the phone may block it, also offers a tap. Returns a spoken prefix. */
+    static String launch(Context c, Intent i, String label) {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        boolean blocked = miuiBlocked(c);
+        try {
+            Context x = NovaAccess.inst != null ? NovaAccess.inst : c;
+            x.startActivity(i);
+        } catch (Throwable e) { blocked = true; }
+        if (blocked) {
+            try {
+                android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new android.app.NotificationChannel("nova_alert", "Hey Nova opened", android.app.NotificationManager.IMPORTANCE_HIGH));
+                android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, 5, i, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                android.app.Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, "nova_alert") : new android.app.Notification.Builder(c);
+                nm.notify(78, b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Tap to open " + label)
+                        .setContentText("Your phone blocked opening it from the background. Allow pop-ups in the background for Nova to skip this tap.")
+                        .setAutoCancel(true).setContentIntent(pi).build());
+            } catch (Throwable ignored) { }
+            WakeService.status = "Tried to open " + label + " but the phone blocks it. Allow \"Display pop-up windows while running in the background\" (Settings, button 6).";
+            return "Your phone is blocking me from opening apps in the background. Tap the notification, and allow pop-ups in the background in Nova settings. ";
+        }
+        return "";
     }
 
     static String findApp(Context c, String name) {

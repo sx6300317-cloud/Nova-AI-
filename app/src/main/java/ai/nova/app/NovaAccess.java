@@ -16,7 +16,7 @@ import java.util.List;
  */
 public class NovaAccess extends AccessibilityService {
     private static volatile long armedUntil = 0;
-    private static NovaAccess inst;
+    static NovaAccess inst;
 
     private static volatile String mode = "send";
 
