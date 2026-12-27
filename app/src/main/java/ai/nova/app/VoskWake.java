@@ -90,6 +90,9 @@ final class VoskWake {
         try { return new JSONObject(js).optString(key, ""); } catch (Exception e) { return ""; }
     }
 
+    /** true: "Hey Nova" opens the app into Live and steps aside (same as turning Live on and leaving). false: the old no-screen session. */
+    static final boolean DIRECT = true;
+
     private void loop() {
         AudioRecord ar = null; Recognizer kws = null;
         String rest = null; boolean woke = false; boolean ui = false;
@@ -108,6 +111,7 @@ final class VoskWake {
                 String t = fin ? field(kws.getResult(), "text") : field(kws.getPartialResult(), "partial");
                 if (t.contains("nova")) {
                     woke = true;
+                    if (DIRECT) { rest = ""; ui = true; break; }   // open the app, start Live and step aside, like leaving Live
                     cb.onHeard();
                     rest = session(ar, m, capture(ar, m, 6000));
                     ui = rest != null;
