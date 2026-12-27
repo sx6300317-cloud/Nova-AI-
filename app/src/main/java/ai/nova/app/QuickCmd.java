@@ -29,6 +29,58 @@ final class QuickCmd {
                 } catch (Exception ignored) { }
             }
         }
+
+        // call <name> [on whatsapp | with dialer]
+        m = java.util.regex.Pattern.compile("^(?:please\\s+)?(?:(video|voice)\\s+)?(?:call|ring|dial|phone)\\s+(.+?)(?:\\s+(?:on|in|using|with|via|through)\\s+(?:the\\s+)?(whats\\s?app|dialer|phone|mobile|sim))?$").matcher(s);
+        if (m.find()) {
+            String who = m.group(2).trim().replaceAll("\\s+(?:on|in)\\s+(?:whats\\s?app)$", "");
+            boolean wa = m.group(3) != null && m.group(3).replace(" ", "").equals("whatsapp") || s.matches(".*whats\\s?app.*");
+            String num = NovaBridge.numberFor(c, who);
+            if (num == null || num.startsWith("ERR:")) return null;
+            try {
+                if (wa) {
+                    String d = NovaBridge.whatsDigits(num);
+                    Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/" + d)).setPackage("com.whatsapp").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (i.resolveActivity(c.getPackageManager()) == null) return null;
+                    NovaAccess.arm("video".equals(m.group(1)) ? "video" : "voice");
+                    c.startActivity(i);
+                    return "WhatsApp call to " + who;
+                }
+                boolean can = c.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
+                c.startActivity(new Intent(can ? Intent.ACTION_CALL : Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode(num))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return "Calling " + who;
+            } catch (Exception e) { return null; }
+        }
+        // torch
+        m = java.util.regex.Pattern.compile("^(?:please\\s+)?turn (on|off) (?:the )?(?:torch|flashlight|light)$|^(?:torch|flashlight) (on|off)$").matcher(s);
+        if (m.find()) {
+            try {
+                android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) c.getSystemService(Context.CAMERA_SERVICE);
+                boolean on = "on".equals(m.group(1) != null ? m.group(1) : m.group(2));
+                cm.setTorchMode(cm.getCameraIdList()[0], on);
+                return "Torch " + (on ? "on" : "off");
+            } catch (Exception e) { return null; }
+        }
+        // YouTube / web search
+        m = java.util.regex.Pattern.compile("^(?:please\\s+)?(?:play|search|find|watch)\\s+(.+?)\\s+(?:on|in)\\s+youtube$").matcher(s);
+        if (m.find()) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=" + android.net.Uri.encode(m.group(1)))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                i.setPackage("com.google.android.youtube");
+                if (i.resolveActivity(c.getPackageManager()) == null) i.setPackage(null);
+                c.startActivity(i);
+                return "YouTube search " + m.group(1);
+            } catch (Exception e) { return null; }
+        }
+        // volume
+        if (s.matches("^(?:please\\s+)?(?:turn |volume )?(?:the )?volume (up|down)$|^(?:turn )?(?:the )?volume (?:up|down)$|^(?:increase|decrease|lower|raise) (?:the )?volume$")) {
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+                boolean up = s.contains("up") || s.contains("increase") || s.contains("raise");
+                for (int k = 0; k < 3; k++) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, up ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI);
+                return "Volume " + (up ? "up" : "down");
+            } catch (Exception e) { return null; }
+        }
         return null;
     }
 

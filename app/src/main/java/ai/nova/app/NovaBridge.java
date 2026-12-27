@@ -1595,16 +1595,18 @@ public class NovaBridge {
         return x.replaceAll("(.)\\1+", "$1");
     }
 
-    private String numberFor(String who) {
+    private String numberFor(String who) { return numberFor(act, who); }
+
+    static String numberFor(final Context ctx, String who) {
         try {
             if (who == null || who.trim().isEmpty()) return null;
             who = who.trim();
             if (who.matches("[0-9+\\s-]{3,}")) return who.replaceAll("[^0-9+]", "");
-            if (act.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                act.runOnUiThread(new Runnable() { @Override public void run() { act.requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 8); } });
+            if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                if (ctx instanceof MainActivity) { final MainActivity ma = (MainActivity) ctx; ma.runOnUiThread(new Runnable() { @Override public void run() { ma.requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 8); } }); }
                 return "ERR:perm";
             }
-            android.database.Cursor c = act.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            android.database.Cursor c = ctx.getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                     new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER, android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},
                     null, null,
                     android.provider.ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED + " DESC");
@@ -1652,7 +1654,7 @@ public class NovaBridge {
         return null;
     }
 
-    private static String whatsDigits(String num) {
+    static String whatsDigits(String num) {
         String d = num.replaceAll("[^0-9]", "");
         if (num.trim().startsWith("+")) return d;
         if (d.startsWith("00")) return d.substring(2);
