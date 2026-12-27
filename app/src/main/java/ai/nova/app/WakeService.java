@@ -111,7 +111,7 @@ public class WakeService extends Service {
     public void onDestroy() {
         try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) { }
         stopListening();
-        try { android.view.WindowManager w0 = (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE); if (logoView != null) w0.removeView(logoView); if (glowView != null) w0.removeView(glowView); } catch (Throwable ignored) { }
+        try { if (nativeUi) LiveService.hideNative(this); } catch (Throwable ignored) { }
         if (inst == this) inst = null;
         super.onDestroy();
     }
@@ -133,6 +133,7 @@ public class WakeService extends Service {
     // ------------------------------------------------------------------ listening loop
 
     private void refresh() {
+        if (nativeUi) return;   // a spoken session is running; it ends itself
         boolean liveRunning = LiveService.inst != null;
         if (!appForeground && !liveRunning && enabled(this)) startListening();
         else stopListening();
@@ -152,7 +153,7 @@ public class WakeService extends Service {
                 }
                 @Override public String handle(String text) { return brain(text); }
                 @Override public void speak(String t) { say(t); }
-                @Override public void onDone() { main.post(new Runnable() { @Override public void run() { hideLogo(); kws = null; listening = false; status = "Finished talking (app closed)"; refresh(); } }); }
+                @Override public void onDone() { main.post(new Runnable() { @Override public void run() { hideNow(); kws = null; listening = false; status = "Finished talking (app closed)"; refresh(); } }); }
                 @Override public void onFail() { main.post(new Runnable() { @Override public void run() { kws = null; if (listening) { if (SpeechRecognizer.isRecognitionAvailable(WakeService.this)) beginRound(); } } }); }
             });
             status = "Offline spotter listening for \"Hey Nova\"";
@@ -194,6 +195,7 @@ public class WakeService extends Service {
 
     /** One turn without the app: quick commands, goodbyes, or a short AI answer. Returns null when only the full app can do it. */
     private String brain(String text) {
+        if (sessionMuted) return "";
         showLogo(text);
         String s = text.toLowerCase(Locale.ROOT).trim();
         String off = offlineAnswer(s);
@@ -243,113 +245,52 @@ public class WakeService extends Service {
         return null;
     }
 
-    // ---- Gemini-style overlay: a soft glow around the screen and a bottom bar with the Nova logo, a hint/words and a live wave ----
-    private android.view.View logoView, glowView;
-    private android.widget.TextView logoText;
-    private android.view.View[] bars;
-    private final Runnable waveTick = new Runnable() {
-        @Override public void run() {
-            if (bars == null) return;
-            for (android.view.View b : bars) b.setScaleY(0.25f + (float) Math.random() * 0.75f);
-            main.postDelayed(this, 120);
-        }
-    };
+    // ---- the same floating logo and bar as "Live" (mute, screen share, +, X), shown while Nova talks with the app closed ----
+    private volatile boolean sessionMuted = false;
+    private boolean nativeUi = false;
 
     private void showLogo(final String label) {
         main.post(new Runnable() {
             @Override public void run() {
                 try {
-                    if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(WakeService.this)) return;
-                    android.view.WindowManager wm = (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE);
-                    if (logoView == null) {
-                        final float d = getResources().getDisplayMetrics().density;
-                        int type = Build.VERSION.SDK_INT >= 26 ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : android.view.WindowManager.LayoutParams.TYPE_PHONE;
-                        int fl = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
-                        // glow around the screen edge
-                        android.view.View glow = new android.view.View(WakeService.this);
-                        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-                        gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-                        gd.setStroke((int) (5 * d), android.graphics.Color.argb(150, 120, 140, 255));
-                        gd.setCornerRadius(28 * d);
-                        glow.setBackground(gd);
-                        glow.setAlpha(0f);
-                        wm.addView(glow, new android.view.WindowManager.LayoutParams(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT, type, fl, android.graphics.PixelFormat.TRANSLUCENT));
-                        glow.animate().alpha(1f).setDuration(350).start();
-                        glowView = glow;
-                        // the bar
-                        android.widget.LinearLayout row = new android.widget.LinearLayout(WakeService.this);
-                        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-                        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{android.graphics.Color.WHITE, android.graphics.Color.rgb(228, 236, 255)});
-                        bg.setCornerRadius(30 * d);
-                        row.setBackground(bg);
-                        row.setElevation(8 * d);
-                        row.setPadding((int) (10 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
-                        android.widget.ImageView iv = new android.widget.ImageView(WakeService.this);
-                        android.graphics.drawable.GradientDrawable og = new android.graphics.drawable.GradientDrawable();
-                        og.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                        og.setColor(android.graphics.Color.WHITE);
-                        iv.setBackground(og);
-                        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                        iv.setClipToOutline(true);
-                        iv.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
-                        android.graphics.Bitmap bm = null;
-                        try { bm = android.graphics.BitmapFactory.decodeFile(new java.io.File(getFilesDir(), "face.img").getAbsolutePath()); } catch (Throwable ignored) { }
-                        if (bm == null) {
-                            android.graphics.drawable.Drawable ic = getPackageManager().getApplicationIcon(getPackageName());
-                            bm = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888);
-                            android.graphics.Canvas cv = new android.graphics.Canvas(bm);
-                            ic.setBounds(0, 0, 192, 192); ic.draw(cv);
+                    String shown = label == null ? "" : label.trim();
+                    if (shown.length() > 14) shown = shown.substring(0, 13) + "…";
+                    LiveService.note = shown;
+                    if (!nativeUi) {
+                        nativeUi = true;
+                        sessionMuted = false;
+                        if (LiveService.face == null) {
+                            try {
+                                java.io.File f = new java.io.File(getFilesDir(), "face.img");
+                                if (f.exists()) { java.io.FileInputStream in = new java.io.FileInputStream(f); byte[] b = new byte[(int) f.length()]; in.read(b); in.close(); LiveService.face = b; }
+                            } catch (Throwable ignored) { }
                         }
-                        iv.setImageBitmap(bm);
-                        row.addView(iv, new android.widget.LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d)));
-                        logoText = new android.widget.TextView(WakeService.this);
-                        logoText.setTextColor(android.graphics.Color.rgb(40, 50, 90));
-                        logoText.setTextSize(16);
-                        logoText.setMaxLines(3);
-                        logoText.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
-                        row.addView(logoText, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                        android.widget.LinearLayout wave = new android.widget.LinearLayout(WakeService.this);
-                        wave.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                        bars = new android.view.View[5];
-                        for (int k = 0; k < 5; k++) {
-                            android.view.View b = new android.view.View(WakeService.this);
-                            android.graphics.drawable.GradientDrawable bgd = new android.graphics.drawable.GradientDrawable();
-                            bgd.setCornerRadius(3 * d);
-                            bgd.setColor(android.graphics.Color.rgb(80, 110, 230));
-                            b.setBackground(bgd);
-                            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams((int) (5 * d), (int) (28 * d));
-                            lp.leftMargin = (int) (3 * d);
-                            wave.addView(b, lp);
-                            bars[k] = b;
-                        }
-                        row.addView(wave);
-                        android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
-                                android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT, type, fl, android.graphics.PixelFormat.TRANSLUCENT);
-                        lp.gravity = android.view.Gravity.BOTTOM;
-                        lp.y = (int) (26 * d);
-                        lp.horizontalMargin = 0.03f;
-                        wm.addView(row, lp);
-                        logoView = row;
-                        main.post(waveTick);
-                    }
-                    logoText.setText(label);
+                        LiveService.showNative(WakeService.this, new Runnable() { @Override public void run() { endSession(); } },
+                                new Runnable() { @Override public void run() { sessionMuted = !sessionMuted; if (sessionMuted) { try { if (tts != null) tts.stop(); } catch (Throwable ignored) { } } } });
+                    } else if (LiveService.inst != null) LiveService.inst.refresh();
                 } catch (Throwable ignored) { }
             }
         });
     }
 
+    private void hideNow() {
+        if (nativeUi) { nativeUi = false; try { LiveService.hideNative(WakeService.this); } catch (Throwable ignored) { } }
+    }
+
     private void hideLogo() {
-        main.post(new Runnable() {
+        main.post(new Runnable() { @Override public void run() { hideNow(); } });
+    }
+
+    /** The X on the bar (or a button that needs the app): stop talking and go back to waiting for "Hey Nova". */
+    private void endSession() {
+        new Thread(new Runnable() {
             @Override public void run() {
-                try {
-                    main.removeCallbacks(waveTick); bars = null;
-                    android.view.WindowManager wm = (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE);
-                    if (logoView != null) { wm.removeView(logoView); logoView = null; }
-                    if (glowView != null) { wm.removeView(glowView); glowView = null; }
-                } catch (Throwable ignored) { logoView = null; glowView = null; }
+                VoskWake k = kws;
+                try { if (tts != null) tts.stop(); } catch (Throwable ignored) { }
+                if (k != null) k.stop();
+                main.post(new Runnable() { @Override public void run() { kws = null; listening = false; hideNow(); status = "Session ended"; refresh(); } });
             }
-        });
+        }, "nova-end").start();
     }
 
     private void stopListening() {
@@ -416,7 +357,7 @@ public class WakeService extends Service {
 
     private void wake(String rest) {
         stopListening();
-        hideLogo();
+        hideNow();
         status = "Heard Hey Nova at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()) + (rest == null || rest.isEmpty() ? "" : " + \"" + rest + "\"");
         try { ((android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(90); } catch (Throwable ignored) { }
         // simple commands are done right here, so the app does not need to be open or in the background at all

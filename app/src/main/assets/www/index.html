@@ -254,6 +254,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
+<button type="button" style="margin:4px 0" onclick="openPerms()">Permissions setup (background, microphone, pop-ups…)</button>
 <div id="wakeSt" style="margin:4px 0;font-size:12px;opacity:.8">Hey Nova status: …</div>
 <div style="margin:6px 0;font-size:13px"><b>Fix background listening</b> (for “Hey Nova” when the app is closed):<br>
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('mic')">1 Microphone</button>
@@ -1872,6 +1873,29 @@ function livePart(t){
 window.__novaPartial=t=>livePart(t);
 window.__novaBarge=()=>{if(bargeTok){bargeStop();interrupted()}};
 window.__novaBgNote=m=>{$('cap').textContent=m};
+
+/* First-run permission setup: every permission Nova needs for the background, one tap each. Skippable, and reachable later from Settings. */
+function openPerms(){
+  if($('permBox'))return;
+  const bn=/^bn/i.test(($('lang')||{}).value||'');
+  const S=[['mic','Microphone','Hear you for Hey Nova and live voice','ask'],['notif','Notifications','Keeps Nova alive in the background','ask'],['contacts','Contacts and calls','Call and message people by name','ask'],['overlay','Display over other apps','Shows Nova’s floating logo and bar','set'],['battery','Battery: no restrictions','Stay alive when the app is closed','set'],['autostart','Autostart (Xiaomi)','Start again after closing the app','set'],['popup','Pop-ups in background (Xiaomi)','Lets Nova open apps by voice','set'],['access','Accessibility','Tap, scroll, type and lock the phone for you','acc']];
+  const d=document.createElement('div');d.id='permBox';
+  d.style.cssText='position:fixed;inset:0;z-index:99998;background:#000c;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto';
+  d.innerHTML='<div style="background:#1b1b22;color:#fff;border-radius:18px;padding:16px;max-width:460px;width:100%;font:14px system-ui"><b style="font-size:17px">'+(bn?'Nova-কে ব্যাকগ্রাউন্ডে চালাতে পারমিশন':'Let Nova work in the background')+'</b><p style="opacity:.75;margin:6px 0 10px">'+(bn?'প্রতিটা চাপো আর Allow দাও। চাইলে এখন বাদ দিতে পারো, পরে Settings থেকে করা যাবে।':'Tap each one and allow it. You can skip this now and do it later from Settings.')+'</p><div id="permList"></div><div style="display:flex;gap:8px;margin-top:12px"><button id="permSkip" style="flex:1;padding:11px;border:0;border-radius:10px;background:#3b3b4a;color:#fff;font:inherit">'+(bn?'বাদ দিন':'Skip for now')+'</button><button id="permDone" style="flex:1;padding:11px;border:0;border-radius:10px;background:#4f6df5;color:#fff;font:inherit">'+(bn?'হয়ে গেছে':'Done')+'</button></div></div>';
+  document.body.appendChild(d);
+  const list=d.querySelector('#permList');
+  S.forEach(s=>{
+    const r=document.createElement('div');r.style.cssText='display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #fff2';
+    r.innerHTML='<span data-k="'+s[0]+'" style="width:20px;text-align:center">○</span><div style="flex:1"><div>'+s[1]+'</div><div style="opacity:.6;font-size:12px">'+s[2]+'</div></div><button style="padding:7px 12px;border:0;border-radius:9px;background:#3b3b4a;color:#fff;font:inherit">'+(bn?'চালু':'Allow')+'</button>';
+    r.querySelector('button').onclick=()=>{try{if(s[3]==='ask')NovaNative.askPerm(s[0]);else if(s[3]==='acc')NovaNative.openAccessSettings();else NovaNative.openSetting(s[0])}catch(e){}};
+    list.appendChild(r);
+  });
+  const tick=()=>{try{const st={};(NovaNative.permState()||'').split(',').forEach(x=>{const p=x.split('=');st[p[0]]=p[1]==='1'});S.forEach(s=>{const el=d.querySelector('[data-k="'+s[0]+'"]');if(el&&s[0] in st){el.textContent=st[s[0]]?'✓':'○';el.style.color=st[s[0]]?'#4ade80':''}})}catch(e){}};
+  tick();const iv=setInterval(tick,1200);
+  const close=()=>{clearInterval(iv);d.remove();try{localStorage.setItem('onboard','1')}catch(e){}};
+  d.querySelector('#permSkip').onclick=close;d.querySelector('#permDone').onclick=close;
+}
+try{if(window.NovaNative&&NovaNative.permState&&!localStorage.getItem('onboard'))setTimeout(openPerms,1200)}catch(e){}
 let lastNote='';setInterval(()=>{try{if($('live').hidden||!window.NovaNative||!NovaNative.liveNote)return;const s=($('status').textContent||'').slice(0,28);if(s&&s!==lastNote){lastNote=s;NovaNative.liveNote(s)}}catch(e){}},800);
 window.__novaBgSwitch=()=>{$('cap').textContent='The key was refused, listening with the phone itself.';bgBroken=false;if(!$('live').hidden&&!muted)setTimeout(()=>listen('live'),300)};
 /* Watchdog: if live chat is open but nothing is listening, speaking or thinking, start listening again */

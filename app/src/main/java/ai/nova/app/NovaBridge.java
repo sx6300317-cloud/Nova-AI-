@@ -1225,6 +1225,36 @@ public class NovaBridge {
         }
     }
 
+    /** Asks for one group of permissions: mic, notif, contacts (contacts + phone calls). */
+    @JavascriptInterface
+    public void askPerm(final String kind) {
+        final String[] p;
+        switch (kind == null ? "" : kind) {
+            case "mic": p = new String[]{Manifest.permission.RECORD_AUDIO}; break;
+            case "notif": p = android.os.Build.VERSION.SDK_INT >= 33 ? new String[]{"android.permission.POST_NOTIFICATIONS"} : null; break;
+            case "contacts": p = new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE}; break;
+            default: p = null;
+        }
+        if (p == null) return;
+        act.runOnUiThread(new Runnable() { @Override public void run() { try { act.requestPermissions(p, 31); } catch (Exception ignored) { } } });
+    }
+
+    /** "mic=1,notif=1,contacts=0,overlay=1,battery=0,access=0": what is already allowed, so setup can tick it off. */
+    @JavascriptInterface
+    public String permState() {
+        StringBuilder s = new StringBuilder();
+        try {
+            s.append("mic=").append(act.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ? 1 : 0);
+            s.append(",notif=").append(android.os.Build.VERSION.SDK_INT < 33 || act.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED ? 1 : 0);
+            s.append(",contacts=").append(act.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED && act.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED ? 1 : 0);
+            s.append(",overlay=").append(android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(act) ? 1 : 0);
+            android.os.PowerManager pm = (android.os.PowerManager) act.getSystemService(Context.POWER_SERVICE);
+            s.append(",battery=").append(pm != null && pm.isIgnoringBatteryOptimizations(act.getPackageName()) ? 1 : 0);
+            s.append(",access=").append(NovaAccess.enabled(act) ? 1 : 0);
+        } catch (Exception e) { return ""; }
+        return s.toString();
+    }
+
     @JavascriptInterface
     public void liveNote(String s) { LiveService.note = s; if (LiveService.inst != null) LiveService.inst.refresh(); }
 

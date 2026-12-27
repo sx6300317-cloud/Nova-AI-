@@ -50,6 +50,19 @@ public class LiveService extends Service {
     static volatile byte[] face;
     static volatile boolean appVisible = true;
     static volatile String note = "";
+    static volatile boolean nativeMode = false;      // "Hey Nova" talking with no app: same bubble and bar, wired to WakeService
+    static Runnable nativeEnd, nativeMute;
+
+    static void showNative(Context c, Runnable end, Runnable mute) {
+        nativeMode = true; nativeEnd = end; nativeMute = mute; muted = false; appVisible = false;
+        if (inst == null) start(c); else inst.refresh();
+    }
+
+    static void hideNative(Context c) {
+        if (!nativeMode) return;
+        nativeMode = false; nativeEnd = null; nativeMute = null; note = ""; muted = false;
+        stop(c);
+    }
     private static boolean muted = false;
     private static int pendingCode = 0;
     private static Intent pendingData = null;
@@ -188,7 +201,7 @@ public class LiveService extends Service {
                 if (!appVisible && !show) {   // no permission: say so in the notification
                     try { ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTIF, buildNotification()); } catch (Exception ignored) { }
                 }
-                if (show) { try { ensureOrb(); updateBar(); } catch (Exception ignored) { } }
+                if (show) { try { ensureOrb(); if (nativeMode) expanded = true; updateBar(); } catch (Exception ignored) { } }
                 else { removeBar(); removeOrb(); expanded = false; }
             }
         });
@@ -318,6 +331,14 @@ public class LiveService extends Service {
     }
 
     private void act(String a) {
+        if (nativeMode) {
+            if ("mute".equals(a)) { muted = !muted; if (nativeMute != null) nativeMute.run(); refresh(); return; }
+            Runnable e = nativeEnd;
+            if (e != null) e.run();
+            if ("end".equals(a)) return;
+            if ("screen".equals(a)) openApp(true); else openApp(false);
+            return;
+        }
         if ("open".equals(a)) { openApp(false); return; }
         if ("screen".equals(a)) {
             if (sharing) stopCapture(true); else openApp(true);
