@@ -109,6 +109,7 @@ public class WakeService extends Service {
 
     @Override
     public void onDestroy() {
+        try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) { }
         stopListening();
         if (inst == this) inst = null;
         super.onDestroy();
@@ -143,6 +144,13 @@ public class WakeService extends Service {
             listening = true;
             kws = new VoskWake(this, new VoskWake.Cb() {
                 @Override public void onWake(final String rest) { main.post(new Runnable() { @Override public void run() { wake(rest); } }); }
+                @Override public void onHeard() {
+                    status = "Heard Hey Nova at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date());
+                    try { ((android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(90); } catch (Throwable ignored) { }
+                }
+                @Override public String handle(String text) { return brain(text); }
+                @Override public void speak(String t) { say(t); }
+                @Override public void onDone() { main.post(new Runnable() { @Override public void run() { kws = null; listening = false; status = "Finished talking (app closed)"; refresh(); } }); }
                 @Override public void onFail() { main.post(new Runnable() { @Override public void run() { kws = null; if (listening) { if (SpeechRecognizer.isRecognitionAvailable(WakeService.this)) beginRound(); } } }); }
             });
             status = "Offline spotter listening for \"Hey Nova\"";
@@ -152,6 +160,63 @@ public class WakeService extends Service {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
         listening = true;
         beginRound();
+    }
+
+    // ---- native conversation (no screen, no WebView): works with the app closed ----
+    private android.speech.tts.TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private final java.util.ArrayList<String[]> hist = new java.util.ArrayList<>();
+
+    private void say(String text) {
+        try {
+            if (tts == null) {
+                final java.util.concurrent.CountDownLatch init = new java.util.concurrent.CountDownLatch(1);
+                tts = new android.speech.tts.TextToSpeech(getApplicationContext(), new android.speech.tts.TextToSpeech.OnInitListener() {
+                    @Override public void onInit(int s) { ttsReady = s == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) tts.setLanguage(Locale.US); init.countDown(); }
+                });
+                init.await(4, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            if (!ttsReady || text == null || text.isEmpty()) return;
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                @Override public void onStart(String id) { }
+                @Override public void onDone(String id) { done.countDown(); }
+                @Override public void onError(String id) { done.countDown(); }
+            });
+            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "nova");
+            done.await(25, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Throwable ignored) { }
+    }
+
+    /** One turn without the app: quick commands, goodbyes, or a short AI answer. Returns null when only the full app can do it. */
+    private String brain(String text) {
+        String s = text.toLowerCase(Locale.ROOT).trim();
+        if (s.matches("^(?:(?:ok|okay|thanks|thank you|that is all|that's all|nothing|never ?mind|bye|goodbye|stop|cancel)[ ,.!]*)+$")) return "\u0001bye";
+        String note = QuickCmd.run(this, text);
+        if (note != null) { status = note + " (app closed)"; return note + "."; }
+        if (s.matches(".*\\b(message|send|whatsapp|scroll|click|tap|install|download|github|repository|reels?)\\b.*")) return null;
+        String key = "";
+        try { Vault v = new Vault(this); key = v.has("groq") ? v.get("groq") : Secrets.groq(); } catch (Throwable ignored) { }
+        if (key == null || key.isEmpty()) return "I need a Groq key in Nova settings to answer questions while the app is closed.";
+        try {
+            org.json.JSONArray msgs = new org.json.JSONArray();
+            msgs.put(new org.json.JSONObject().put("role", "system").put("content", "You are Nova, a friendly voice assistant made for Sifat. Answer in one or two short plain sentences, spoken style, no lists, no emojis, no tags."));
+            for (String[] h : hist) msgs.put(new org.json.JSONObject().put("role", h[0]).put("content", h[1]));
+            msgs.put(new org.json.JSONObject().put("role", "user").put("content", text));
+            org.json.JSONObject body = new org.json.JSONObject().put("model", "llama-3.3-70b-versatile").put("max_tokens", 150).put("messages", msgs);
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://api.groq.com/openai/v1/chat/completions").openConnection();
+            c.setConnectTimeout(10000); c.setReadTimeout(25000); c.setRequestMethod("POST"); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Authorization", "Bearer " + key);
+            try (java.io.OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes("UTF-8")); }
+            if (c.getResponseCode() != 200) return "Sorry, my answer service did not respond.";
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096]; int r; java.io.InputStream in = c.getInputStream();
+            while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
+            String a = new org.json.JSONObject(bo.toString("UTF-8")).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content", "").replaceAll("\\[[a-z]+\\]\\s*", "").trim();
+            hist.add(new String[]{"user", text}); hist.add(new String[]{"assistant", a});
+            while (hist.size() > 8) hist.remove(0);
+            return a.isEmpty() ? "Sorry, I have no answer for that." : a;
+        } catch (Throwable e) { return "Sorry, I could not reach the internet."; }
     }
 
     private void stopListening() {

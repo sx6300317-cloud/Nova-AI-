@@ -13,6 +13,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 
 /**
  * Offline "Hey Nova" spotter. Uses the Vosk speech engine restricted to the phrases "hey nova", "hi nova" ... so it runs fully
@@ -20,7 +21,15 @@ import java.io.OutputStream;
  * a few seconds more, still offline, so "Hey Nova, open YouTube" is one sentence.
  */
 final class VoskWake {
-    interface Cb { void onWake(String rest); void onFail(); }
+    interface Cb {
+        void onWake(String rest);          // the full app is needed for this text
+        void onFail();
+        void onHeard();                    // "Hey Nova" was heard
+        String handle(String text);        // do it / answer it; null = needs the full app; "\u0001bye" = end
+        void speak(String text);           // blocking
+        void onDone();                     // talked natively and finished
+    }
+    private static final java.util.Set<String> JUNK = new java.util.HashSet<>(java.util.Arrays.asList("the", "a", "uh", "huh", "oh", "hmm", "um", "ah", "eh", "i", "it", "in", "and"));
 
     private static Model model;
     private final Context ctx;
@@ -83,7 +92,7 @@ final class VoskWake {
 
     private void loop() {
         AudioRecord ar = null; Recognizer kws = null;
-        String rest = null;
+        String rest = null; boolean woke = false; boolean ui = false;
         try {
             Model m = model(ctx);
             kws = new Recognizer(m, 16000f, "[\"hey nova\",\"hay nova\",\"hi nova\",\"ok nova\",\"okay nova\",\"hello nova\",\"nova\",\"[unk]\"]");
@@ -97,7 +106,13 @@ final class VoskWake {
                 if (n <= 0) { try { Thread.sleep(30); } catch (Exception ignored) { } continue; }
                 boolean fin = kws.acceptWaveForm(buf, n);
                 String t = fin ? field(kws.getResult(), "text") : field(kws.getPartialResult(), "partial");
-                if (t.contains("nova")) { rest = capture(ar, m); break; }
+                if (t.contains("nova")) {
+                    woke = true;
+                    cb.onHeard();
+                    rest = session(ar, m, capture(ar, m, 6000));
+                    ui = rest != null;
+                    break;
+                }
             }
         } catch (Throwable e) {
             if (run) { run = false; try { cb.onFail(); } catch (Throwable ignored) { } }
@@ -106,16 +121,44 @@ final class VoskWake {
             try { if (ar != null) { ar.stop(); ar.release(); } } catch (Throwable ignored) { }
             try { if (kws != null) kws.close(); } catch (Throwable ignored) { }
         }
-        if (rest != null && run) { run = false; cb.onWake(rest); }
+        if (woke && run) { run = false; if (ui) cb.onWake(rest); else cb.onDone(); }
+    }
+
+    private void drain(AudioRecord ar) {
+        short[] b = new short[1600];
+        long end = System.currentTimeMillis() + 350;
+        while (run && System.currentTimeMillis() < end) { if (ar.read(b, 0, b.length) <= 0) break; }
+    }
+
+    /** A short back-and-forth with no screen: listen, do or answer, speak, listen again. Ends after two silences. Returns text only when the full app is needed. */
+    private String session(AudioRecord ar, Model m, String first) {
+        String text = first; int idle = 0;
+        if (text == null || text.isEmpty()) { cb.speak("Yes?"); drain(ar); text = capture(ar, m, 8000); }
+        while (run) {
+            if (text == null || text.isEmpty() || JUNK.contains(text.toLowerCase(Locale.ROOT).trim())) {
+                if (++idle >= 2) return null;
+                text = capture(ar, m, 8000);
+                continue;
+            }
+            idle = 0;
+            String r;
+            try { r = cb.handle(text); } catch (Throwable e) { r = "Sorry, something went wrong."; }
+            if (r == null) return text;
+            if ("\u0001bye".equals(r)) { cb.speak("Okay."); return null; }
+            cb.speak(r);
+            drain(ar);
+            text = capture(ar, m, 9000);
+        }
+        return null;
     }
 
     /** After the wake phrase: up to 6 s of free speech, offline, until the person pauses. */
-    private String capture(AudioRecord ar, Model m) {
+    private String capture(AudioRecord ar, Model m, int ms) {
         Recognizer fr = null;
         try {
             fr = new Recognizer(m, 16000f);
             short[] buf = new short[1600];
-            long end = System.currentTimeMillis() + 6000;
+            long end = System.currentTimeMillis() + ms;
             String text = "";
             while (run && System.currentTimeMillis() < end) {
                 int n = ar.read(buf, 0, buf.length);
