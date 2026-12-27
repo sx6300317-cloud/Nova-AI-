@@ -255,6 +255,7 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
 <label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
 <button type="button" style="margin:4px 0" onclick="openPerms()">Permissions setup (background, microphone, pop-ups…)</button>
+<button type="button" style="margin:4px 0" onclick="openGuide()">How to set up &quot;Hey Nova&quot; (step by step)</button>
 <div id="wakeSt" style="margin:4px 0;font-size:12px;opacity:.8">Hey Nova status: …</div>
 <div style="margin:6px 0;font-size:13px"><b>Fix background listening</b> (for “Hey Nova” when the app is closed):<br>
 <button type="button" style="margin:2px" onclick="NovaNative.openSetting('mic')">1 Microphone</button>
@@ -1875,6 +1876,31 @@ window.__novaBarge=()=>{if(bargeTok){bargeStop();interrupted()}};
 window.__novaBgNote=m=>{$('cap').textContent=m};
 
 /* First-run permission setup: every permission Nova needs for the background, one tap each. Skippable, and reachable later from Settings. */
+function openGuide(){
+  if($('guideBox'))return;
+  const bn=/^bn/i.test(($('lang')||{}).value||'');
+  const T=bn?[
+   ['১. Nova-কে ডিফল্ট ভয়েস অ্যাসিস্ট্যান্ট করার দরকার নেই','Nova নিজেই "Hey Nova" শোনে। ফোনের Settings-এ আলাদা কিছু বদলাতে হয় না।'],
+   ['২. পারমিশন দিন','Settings → "Permissions setup" খুলুন। মাইক, নোটিফিকেশন, কন্টাক্ট ও কল, অন্য অ্যাপের উপর দেখানো আর Accessibility চালু করুন।'],
+   ['৩. "Hey Nova" চালু করুন','Settings-এ "Hey Nova" টিক দিন। নোটিফিকেশনে "Nova is listening" দেখাবে। এটাই চালু থাকার চিহ্ন।'],
+   ['৪. Xiaomi হলে ৪টা সেটিং','ব্যাটারি → No restrictions। Autostart → চালু। Recents-এ Nova কার্ড লক করুন। "Display pop-up windows while running in the background" → Allow।'],
+   ['৫. বলুন','"Hey Nova" বললে অ্যাপ খুলে লাইভ চালু হয়ে সরে যাবে। এরপর আপনার কমান্ড বলুন। যেমন: "ইউটিউব খোলো"।'],
+   ['কাজ না করলে','অ্যাপ আপডেট করুন। মাইক পারমিশন Allow আছে কিনা দেখুন। ব্যাটারি সেভার বন্ধ করুন। "Hey Nova status" লাইনে কী লেখা আছে দেখুন। ওটা বললেই ঠিক সমস্যা বোঝা যাবে।'],
+   ['ইন্টারনেট ও API কী ছাড়া','খোলা, কল, টর্চ, ভলিউম, সময়, তারিখ, ব্যাটারি কোনো কী ছাড়াই চলে। প্রশ্নের উত্তরে ফ্রি অনলাইন AI লাগে। তার আগে আপনার অনুমতি চাওয়া হবে।']
+  ]:[
+   ['1. No need to make Nova the default assistant','Nova listens for "Hey Nova" by itself. Nothing to change in the phone\u2019s assistant settings.'],
+   ['2. Give permissions','Settings → "Permissions setup". Allow microphone, notifications, contacts and calls, display over other apps and Accessibility.'],
+   ['3. Turn "Hey Nova" on','Tick "Hey Nova" in Settings. A "Nova is listening" notification shows it is on.'],
+   ['4. Xiaomi: four settings','Battery → No restrictions. Autostart → on. Lock the Nova card in Recents. "Display pop-up windows while running in the background" → Allow.'],
+   ['5. Say it','Say "Hey Nova": the app opens into Live and steps aside. Then say your command, for example "open YouTube".'],
+   ['If it does not work','Update the app, check the microphone permission, turn battery saver off, and read the "Hey Nova status" line in Settings.'],
+   ['Without internet or an API key','Open apps, calls, torch, volume, time, date and battery work with no key. Answering questions uses the free online AI, and Nova asks you first.']
+  ];
+  const d=document.createElement('div');d.id='guideBox';
+  d.style.cssText='position:fixed;inset:0;z-index:99998;background:#000c;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto';
+  d.innerHTML='<div style="background:#1b1b22;color:#fff;border-radius:18px;padding:16px;max-width:460px;width:100%;font:14px system-ui"><b style="font-size:17px">'+(bn?'"Hey Nova" সেটআপ':'Set up "Hey Nova"')+'</b>'+T.map(x=>'<div style="margin-top:10px"><div style="font-weight:600">'+x[0]+'</div><div style="opacity:.75">'+x[1]+'</div></div>').join('')+'<button id="guideOk" style="margin-top:14px;width:100%;padding:11px;border:0;border-radius:10px;background:#4f6df5;color:#fff;font:inherit">OK</button></div>';
+  document.body.appendChild(d);d.querySelector('#guideOk').onclick=()=>d.remove();
+}
 function openPerms(){
   if($('permBox'))return;
   const bn=/^bn/i.test(($('lang')||{}).value||'');
@@ -2331,9 +2357,9 @@ $('wake').onchange=()=>{
 window.__novaWake=cmd=>{
   cmd=String(cmd||'').trim();
   /* "Hey Nova" = open live chat and step aside, exactly like opening Live and leaving the app: the floating bar listens and does the work */
-  if($('live').hidden){skipGreet=cmd.length>1;openLive();skipGreet=false}
-  if(cmd.length>1)setTimeout(()=>send(cmd),1300);
-  setTimeout(()=>{try{NovaNative.sendToBack()}catch(e){}},cmd.length>1?3500:2600);
+  if($('live').hidden){skipGreet=true;openLive();skipGreet=false}   /* no greeting: listen at once, it is faster */
+  if(cmd.length>1)setTimeout(()=>send(cmd),250);
+  setTimeout(()=>{try{NovaNative.sendToBack()}catch(e){}},cmd.length>1?1800:800);
 };
 try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
 $('accBtn').onclick=()=>{try{NovaNative.openAccessSettings()}catch(e){}};

@@ -374,7 +374,6 @@ public class WakeService extends Service {
             i.putExtra("nova_wake", true);
             i.putExtra("nova_wake_cmd", rest == null ? "" : rest);
             final long t0 = System.currentTimeMillis();
-            try { Thread.sleep(350); } catch (Exception ignored) { }
             startActivity(i);
             final Intent wi = i;
             main.postDelayed(new Runnable() {
