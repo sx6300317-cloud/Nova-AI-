@@ -1225,6 +1225,9 @@ public class NovaBridge {
         }
     }
 
+    @JavascriptInterface
+    public String lockScreen() { return NovaAccess.lockScreen() ? "OK" : "ERR:access"; }
+
     /** True while another app (a video, music) is making sound, so the page can tell it from the person talking. */
     @JavascriptInterface
     public boolean mediaPlaying() {
@@ -1324,13 +1327,13 @@ public class NovaBridge {
     }
 
     /** Does something on the phone for the person: open an app or page, search, dial, set an alarm, open a settings page. */
-        private static String normApp(String s) {
+        static String normApp(String s) {
         s = s == null ? "" : s.toLowerCase(Locale.ROOT).trim();
         s = s.replaceAll("^(open|launch|start|the|my|app|application)\\s+", "").replaceAll("\\s+(app|application)$", "");
         s = s.replaceAll("[^\\p{L}\\p{N} ]", " ").replaceAll("\\s+", " ").trim();
         return s;
     }
-    private static int lev(String a, String b) {
+    static int lev(String a, String b) {
         int[] p = new int[b.length() + 1], c = new int[b.length() + 1];
         for (int j = 0; j <= b.length(); j++) p[j] = j;
         for (int i = 1; i <= a.length(); i++) {

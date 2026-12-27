@@ -220,13 +220,21 @@ public class WakeService extends Service {
         stopListening();
         status = "Heard Hey Nova at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()) + (rest == null || rest.isEmpty() ? "" : " + \"" + rest + "\"");
         try { ((android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE)).vibrate(90); } catch (Throwable ignored) { }
+        // simple commands are done right here, so the app does not need to be open or in the background at all
         try {
+            String done = rest == null || rest.isEmpty() ? null : QuickCmd.run(this, rest);
+            if (done != null) { status = done + " (by voice, app closed) at " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date()); main.postDelayed(new Runnable() { @Override public void run() { refresh(); } }, 2500); return; }
+        } catch (Throwable ignored) { }
+        try {
+            // a visible floating bar lets the phone allow opening the app from the background
+            if (LiveService.inst == null) { try { LiveService.start(this); } catch (Throwable ignored) { } }
             Intent i = new Intent(this, MainActivity.class);
             i.setAction("ai.nova.app.WAKE");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             i.putExtra("nova_wake", true);
             i.putExtra("nova_wake_cmd", rest == null ? "" : rest);
             final long t0 = System.currentTimeMillis();
+            try { Thread.sleep(350); } catch (Exception ignored) { }
             startActivity(i);
             final Intent wi = i;
             main.postDelayed(new Runnable() {

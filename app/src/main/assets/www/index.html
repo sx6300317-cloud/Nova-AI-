@@ -865,6 +865,13 @@ function command(q){
        return{text:bn?'[curious] প্লে স্টোরে যাওয়ার আগে তোমার অনুমতি চাইছি…':'[curious] I need your OK before I open Google Play…'};
      }
    }}
+  /* lock the phone (screen off) */
+  {const sl=q.trim().replace(/[।.!?]+$/,'');
+   if(/^(?:please\s+)?(?:lock|sleep)\s+(?:my\s+|the\s+)?(?:phone|mobile|screen)$|^turn off (?:the )?screen$|^screen off$|^(?:ফোন|মোবাইল|স্ক্রিন)\s*(?:লক|বন্ধ)\s*(?:করো|কর|করে দাও)$|^লক\s*(?:করো|কর)$/i.test(sl)&&window.NovaNative&&NovaNative.lockScreen){
+     const bn=/[\u0980-\u09FF]/.test(sl);
+     setTimeout(()=>{try{if(NovaNative.lockScreen()!=='OK')reply('[curious] To lock the phone I need Nova turned on in Settings > Accessibility.')}catch(e){}},1800);
+     return{text:bn?'[happy] ঠিক আছে, ফোন লক করছি।':'[happy] OK, locking the phone.'};
+   }}
   /* "speak in Bengali" / "বাংলায় কথা বলো": switch the speaking language */
   {const LG=[['en-US','English',/english|ইংরেজি|ইংলিশ/i,'OK, I will speak only in English from now on.'],['bn-BD','Bengali',/bengali|bangla|বাংলা/i,'ঠিক আছে, এখন থেকে শুধু বাংলায় কথা বলব।'],['hi-IN','Hindi',/hindi|হিন্দি/i,'ठीक है, अब से मैं सिर्फ़ हिन्दी में बात करूँगा।'],['ur-PK','Urdu',/urdu|উর্দু/i,''],['ar-SA','Arabic',/arabic|আরবি/i,'حسنًا، سأتحدث بالعربية فقط من الآن.'],['es-ES','Spanish',/spanish|স্প্যানিশ/i,'Vale, a partir de ahora hablaré solo en español.'],['fr-FR','French',/french|ফরাসি/i,"D'accord, je ne parlerai plus qu'en français."],['de-DE','German',/german|জার্মান/i,'In Ordnung, ich spreche ab jetzt nur Deutsch.'],['pt-BR','Portuguese',/portuguese|পর্তুগিজ/i,''],['ru-RU','Russian',/russian|রুশ|রাশিয়ান/i,''],['tr-TR','Turkish',/turkish|তুর্কি/i,''],['id-ID','Indonesian',/indonesian|ইন্দোনেশিয়/i,''],['ms-MY','Malay',/malay|মালয়/i,''],['ta-IN','Tamil',/tamil|তামিল/i,''],['te-IN','Telugu',/telugu|তেলুগু/i,''],['mr-IN','Marathi',/marathi|মারাঠি/i,''],['gu-IN','Gujarati',/gujarati|গুজরাটি/i,''],['ne-NP','Nepali',/nepali|নেপালি/i,''],['zh-CN','Chinese',/chinese|চীনা|চাইনিজ/i,''],['ja-JP','Japanese',/japanese|জাপানি/i,''],['ko-KR','Korean',/korean|কোরিয়ান/i,''],['it-IT','Italian',/italian|ইতালিয়ান/i,''],['th-TH','Thai',/thai|থাই/i,''],['vi-VN','Vietnamese',/vietnamese|ভিয়েতনামী/i,''],['fa-IR','Persian',/persian|ফার্সি/i,''],['sw-KE','Swahili',/swahili|সোয়াহিলি/i,'']];
    const sl=q.trim().replace(/[।.!?]+$/,'');

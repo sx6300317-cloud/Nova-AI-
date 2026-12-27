@@ -135,6 +135,13 @@ public class NovaAccess extends AccessibilityService {
     private static volatile boolean scriptOn = false;
     static volatile String lastNote = "";
 
+    /** Turns the screen off and locks the phone (Android 9+; needs the accessibility service on). */
+    static boolean lockScreen() {
+        NovaAccess s = inst;
+        if (s == null || android.os.Build.VERSION.SDK_INT < 28) return false;
+        return s.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+    }
+
     static boolean runScript(String[] steps) {
         NovaAccess s = inst;
         if (s == null) return false;
