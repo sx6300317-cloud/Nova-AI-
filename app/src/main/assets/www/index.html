@@ -919,7 +919,7 @@ function command(q){
     const r=R('message',o[2]+'|'+cleanMsg(o[3])+'|'+(/whats/i.test(o[1])?'whatsapp':'sms'));if(r)return r}
   if((o=q.trim().match(/^(?:call|ring|phone)\s+(?![+\d])(.{2,30}?)[.!]?$/i))||(o=q.trim().match(/^(.{2,30}?)\s*কে\s*(?:ফোন|কল)\s*(?:করো|কর|দাও)?[।.!]?$/))){const r=R('call',o[1].trim());if(r)return r}
   if((o=q.trim().match(/^(?:navigate to|directions to|take me to)\s+(.{2,60})$/i))||(o=q.trim().match(/^(.{2,60}?)\s*(?:ম্যাপে দেখাও|ম্যাপে খোঁজো|ম্যাপে খুঁজো)[।.!]?$/))){const r=R('map',o[1].trim());if(r)return r}
-  if((o=q.trim().match(/^(?:please\s+)?(?:open|launch|start)\s+(.{2,40}?)[.!]?$/i))||(o=q.trim().match(/^(.{2,40}?)\s*(?:খোলো|খুলো|খুলুন|খুলে দাও|ওপেন করো|ওপেন কর|ওপেন|চালু করো)[।.!]?$/))){
+  if((o=q.trim().match(/^(?:please\s+)?(?:open|launch|start)\s+(.{2,40}?)[.!]?$/i))||(o=q.trim().match(/^(.{2,40}?)\s*(?:খোলো|খুলো|খুলুন|খুলে দাও|ওপেন করতে|ওপেন করে দাও|ওপেন করো না|ওপেন করো|ওপেন কর|ওপেন|চালু করতে|চালু করো|যাও|যান)[।.!]?$/))||(o=q.trim().match(/^(?:ওপেন|খোলো|খুলো)\s+(.{2,40}?)[।.!]?$/))||(o=q.trim().match(/^(.{2,30}?)\s+(?:open|launch)[.!]?$/i))){
     const name=o[1].replace(/^(the|app)\s+/i,'').replace(/\s+(অ্যাপ|এপ|app)\s*$/i,'').trim();
     if(name&&name.split(/\s+/).length<=3&&window.NovaNative&&NovaNative.launch){const r=runTool('open',name);return{text:r.msg}}
   }
@@ -927,8 +927,15 @@ function command(q){
     if(window.NovaNative&&NovaNative.launch){const r=runTool('search',o[1].trim());return{text:r.msg}}
   }
   if(/কয়টা বাজে|সময় কত|what time/.test(s))return{text:'The time is '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};
-  if((m=s.match(/(\+?\d[\d\s-]{5,})/))&&/কল|call/.test(s))return{text:'Tap the link to call:',link:'tel:'+m[1].replace(/[\s-]/g,'')};
-  if(/ইউটিউব|youtube/.test(s))return{text:'Tap the link to search YouTube:',link:'https://www.youtube.com/results?search_query='+encodeURIComponent(q.replace(/ইউটিউবে?|youtube/gi,''))};
+  if((m=s.match(/(\+?\d[\d\s-]{5,})/))&&/কল|call/.test(s)){
+    if(window.NovaNative&&NovaNative.launch){const r=runTool('call',m[1].replace(/[\s-]/g,''));return{text:r.msg}}
+    return{text:'Tap the link to call:',link:'tel:'+m[1].replace(/[\s-]/g,'')};
+  }
+  if(/ইউটিউব|youtube/.test(s)){
+    const term=q.replace(/ইউটিউবে?|youtube|ওপেন|করো|খোলো|যাও|open|play|search|on/gi,'').replace(/\s+/g,' ').trim();
+    if(window.NovaNative&&NovaNative.launch){const r=term.length>1?runTool('youtube',term):runTool('open','youtube');return{text:r.msg}}
+    return{text:'Tap the link to search YouTube:',link:'https://www.youtube.com/results?search_query='+encodeURIComponent(term)};
+  }
 }
 
 function frame(){
@@ -1580,7 +1587,7 @@ function watchScreen(){
 function runTool(kind,arg){
   if(kind==='image')return null;
   if(kind==='call'||kind==='wacall'||kind==='message'){const w=String(arg).split('|')[0].trim();if(w&&!/^[+\d\s-]+$/.test(w)){lastPerson=w;lastPersonT=Date.now()}}
-  if(kind==='open'){const k=arg.trim().replace(/\s+/g,' ');if(APPNAMES[k])arg=APPNAMES[k]}
+  if(kind==='open'){const k=arg.trim().replace(/\s+/g,' '),k2=k.replace(/(তে|ে|এ)$/,'');if(APPNAMES[k])arg=APPNAMES[k];else if(APPNAMES[k2])arg=APPNAMES[k2];else if(/^[\u0980-\u09FF]+$/.test(k)&&k2!==k)arg=k2}
   let r='ERR';try{r=window.NovaNative&&NovaNative.launch?NovaNative.launch(kind,arg):'ERR'}catch(e){}
   if(r==='ERR:perm')return{ok:false,msg:'Allow the Contacts permission on the popup, then say it again.'};
   if(r.startsWith('ERR:multi:')){
@@ -1865,6 +1872,7 @@ function livePart(t){
 window.__novaPartial=t=>livePart(t);
 window.__novaBarge=()=>{if(bargeTok){bargeStop();interrupted()}};
 window.__novaBgNote=m=>{$('cap').textContent=m};
+let lastNote='';setInterval(()=>{try{if($('live').hidden||!window.NovaNative||!NovaNative.liveNote)return;const s=($('status').textContent||'').slice(0,28);if(s&&s!==lastNote){lastNote=s;NovaNative.liveNote(s)}}catch(e){}},800);
 window.__novaBgSwitch=()=>{$('cap').textContent='The key was refused, listening with the phone itself.';bgBroken=false;if(!$('live').hidden&&!muted)setTimeout(()=>listen('live'),300)};
 /* Watchdog: if live chat is open but nothing is listening, speaking or thinking, start listening again */
 setInterval(()=>{try{

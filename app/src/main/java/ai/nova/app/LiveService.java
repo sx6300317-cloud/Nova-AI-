@@ -49,6 +49,7 @@ public class LiveService extends Service {
     static final java.util.concurrent.ConcurrentLinkedQueue<String> actions = new java.util.concurrent.ConcurrentLinkedQueue<>();
     static volatile byte[] face;
     static volatile boolean appVisible = true;
+    static volatile String note = "";
     private static boolean muted = false;
     private static int pendingCode = 0;
     private static Intent pendingData = null;
@@ -291,7 +292,7 @@ public class LiveService extends Service {
         row.addView(button("+", "open", false));
         row.addView(button("🖥", "screen", sharing));
         TextView pill = new TextView(this);
-        pill.setText(muted ? "Muted" : "Nova live");
+        pill.setText(muted ? "Muted" : (note == null || note.isEmpty() ? "Nova live" : note));
         pill.setTextSize(13);
         pill.setGravity(Gravity.CENTER);
         pill.setTextColor(Color.rgb(30, 60, 120));

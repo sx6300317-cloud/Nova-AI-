@@ -1226,6 +1226,9 @@ public class NovaBridge {
     }
 
     @JavascriptInterface
+    public void liveNote(String s) { LiveService.note = s; if (LiveService.inst != null) LiveService.inst.refresh(); }
+
+    @JavascriptInterface
     public boolean wakeFreeOn() { return NovaNotif.prefs(act).getBoolean("freeai", true); }
 
     @JavascriptInterface
