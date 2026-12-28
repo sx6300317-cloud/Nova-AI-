@@ -35,7 +35,7 @@ public class WakeService extends Service {
     private static final String CHANNEL = "nova_wake";
     private static final int NOTIF = 4108;
     private static final Pattern WAKE = Pattern.compile(
-            "(?:\\b(?:hey|hay|hi|ok|okay|a|hello)[ ,]*(?:nova|novah|nowa|noah va|no va|nover)\\b|(?:হেই|হে|হ্যালো|ওকে|হাই)\\s*নোভা)[ ,।.!?]*",
+            "(?:\\b(?:hey|hay|hi|ok|okay|a|hello)[ ,]*(?:nova|novah|nowa|noah va|no va|nover|jarvis|jarvas|jarvice)\\b|(?:হেই|হে|হ্যালো|ওকে|হাই)\\s*(?:নোভা|জার্ভিস|জারভিস))[ ,।.!?]*",
             Pattern.CASE_INSENSITIVE);
 
     private static WakeService inst;
@@ -170,13 +170,15 @@ public class WakeService extends Service {
     private volatile boolean ttsReady = false;
     private final java.util.ArrayList<String[]> hist = new java.util.ArrayList<>();
 
+    private boolean jarvis() { try { return "jarvis".equals(NovaNotif.prefs(this).getString("persona", "nova")); } catch (Throwable e) { return false; } }
+
     private void say(String text) {
         if (text != null && !text.isEmpty()) showLogo(text);
         try {
             if (tts == null) {
                 final java.util.concurrent.CountDownLatch init = new java.util.concurrent.CountDownLatch(1);
                 tts = new android.speech.tts.TextToSpeech(getApplicationContext(), new android.speech.tts.TextToSpeech.OnInitListener() {
-                    @Override public void onInit(int s) { ttsReady = s == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) tts.setLanguage(Locale.US); init.countDown(); }
+                    @Override public void onInit(int s) { ttsReady = s == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) { if (jarvis()) { tts.setLanguage(Locale.UK); tts.setPitch(0.82f); tts.setSpeechRate(0.96f); } else tts.setLanguage(Locale.US); } init.countDown(); }
                 });
                 init.await(4, java.util.concurrent.TimeUnit.SECONDS);
             }
@@ -238,9 +240,9 @@ public class WakeService extends Service {
         if (s.matches(".*\\bbattery\\b.*")) {
             try { int p = ((android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE)).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY); return "Your battery is at " + p + " percent."; } catch (Throwable ignored) { }
         }
-        if (s.matches(".*\\b(who are you|your name|what are you)\\b.*")) return "I am Nova, Sifat's AI assistant.";
+        if (s.matches(".*\\b(who are you|your name|what are you)\\b.*")) return jarvis() ? "I am Jarvis, sir. Sifat's assistant." : "I am Nova, Sifat's AI assistant.";
         if (s.matches(".*\\b(who (?:made|created|built) you|your creator)\\b.*")) return "Sifat created me.";
-        if (s.matches("^(?:hi|hello|hey)(?: nova)?$")) return "Hi! How can I help?";
+        if (s.matches("^(?:hi|hello|hey)(?: nova| jarvis)?$")) return jarvis() ? "At your service, sir." : "Hi! How can I help?";
         if (s.matches("^how are you(?: today)?$")) return "I am great, thanks! What can I do for you?";
         return null;
     }

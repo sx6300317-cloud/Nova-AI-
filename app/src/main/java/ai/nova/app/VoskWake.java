@@ -98,7 +98,7 @@ final class VoskWake {
         String rest = null; boolean woke = false; boolean ui = false;
         try {
             Model m = model(ctx);
-            kws = new Recognizer(m, 16000f, "[\"hey nova\",\"hay nova\",\"hi nova\",\"ok nova\",\"okay nova\",\"hello nova\",\"nova\",\"[unk]\"]");
+            kws = new Recognizer(m, 16000f, "[\"hey nova\",\"hay nova\",\"hi nova\",\"ok nova\",\"okay nova\",\"hello nova\",\"nova\",\"hey jarvis\",\"hi jarvis\",\"ok jarvis\",\"okay jarvis\",\"hello jarvis\",\"jarvis\",\"[unk]\"]");
             int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             ar = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 16384));
             if (ar.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("mic busy");
@@ -109,7 +109,7 @@ final class VoskWake {
                 if (n <= 0) { try { Thread.sleep(30); } catch (Exception ignored) { } continue; }
                 boolean fin = kws.acceptWaveForm(buf, n);
                 String t = fin ? field(kws.getResult(), "text") : field(kws.getPartialResult(), "partial");
-                if (t.contains("nova")) {
+                if (t.contains("nova") || t.contains("jarvis")) {
                     woke = true;
                     if (DIRECT) { rest = ""; ui = true; break; }   // open the app, start Live and step aside, like leaving Live
                     cb.onHeard();

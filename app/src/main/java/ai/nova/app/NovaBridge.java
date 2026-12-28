@@ -1227,6 +1227,12 @@ public class NovaBridge {
         }
     }
 
+    /** "nova" or "jarvis": saved so the Hey Nova service answers with the same name and manner. */
+    @JavascriptInterface
+    public void personaSet(String p) {
+        try { NovaNotif.prefs(act).edit().putString("persona", "jarvis".equals(p) ? "jarvis" : "nova").apply(); } catch (Throwable ignored) { }
+    }
+
     /** Asks for one group of permissions: mic, notif, contacts (contacts + phone calls). */
     @JavascriptInterface
     public void askPerm(final String kind) {
