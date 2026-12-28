@@ -253,7 +253,6 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <button id="voiceTest" type="button">🔊 Test voice</button>
 <label><input type="checkbox" id="websearch" checked> Search the web live for fresh questions (needs a Gemini key)</label>
 <label><input type="checkbox" id="speak"> Read every reply aloud automatically (live voice always speaks; otherwise tap the speaker under a reply)</label>
-<label>Assistant name and style<select id="persona"><option value="nova">Nova (friendly)</option><option value="jarvis">Jarvis (Tony Stark style: calm, polished, “sir”)</option></select></label>
 <label><input type="checkbox" id="wake"> “Hey Nova” wake word: start live voice chat when I say it, even when Nova is closed or the screen is on another app. Example: “Hey Nova, open YouTube”.</label>
 <button type="button" style="margin:4px 0" onclick="openPerms()">Permissions setup (background, microphone, pop-ups…)</button>
 <button type="button" style="margin:4px 0" onclick="openGuide()">How to set up &quot;Hey Nova&quot; (step by step)</button>
@@ -280,6 +279,10 @@ header svg,.mid svg,#live .orb,.m:last-child:not(.u){transition:filter .3s,box-s
 <h2 class="sec">Character</h2>
 <div class="faceRow"><span class="face main" id="facePrev" aria-hidden="true"></span><button id="faceChange" type="button">Change image</button><button id="faceReset" type="button">Reset</button></div>
 <input id="faceFile" type="file" accept="image/*" hidden>
+<div class="faceRow"><button id="pickNova" type="button" style="font-weight:600">✓ Nova (using)</button></div>
+<h2 class="sec">Jarvis</h2>
+<div class="faceRow"><span id="jarvPrev" aria-hidden="true" style="width:64px;height:64px;border-radius:50%;background:#050b12 center/cover;display:inline-block;flex:none"></span><button id="pickJarvis" type="button">Use Jarvis</button></div>
+<p class="hint">Jarvis has the same features as Nova but a different name and manner: calm, polished, “sir”. Say “Mark 20, get ready” and he answers like Jarvis. Pick Nova above or Jarvis here: the one you pick is the one in use.</p>
 
 <h2 class="sec">AI brain</h2>
 <select id="brain" aria-label="AI brain"><option value="auto">Auto (Groq + Gemini)</option></select>
@@ -725,6 +728,20 @@ function smallTalk(q){
   const s=raw.toLowerCase().replace(/[!?.,।~'"’]+/g,' ').replace(/\s+/g,' ').trim();
   const bn=/[\u0980-\u09FF]/.test(raw);
   const R=(e,b)=>({text:'['+e[0]+'] '+pnm(pickOne(bn?b:e[1]))});
+  if(persona()==='jarvis'){
+    const mk=s.match(/\b(?:mark|mk|mar[ck]?)\s*(\d{1,3})\b/)||s.match(/মার্ক\s*([0-9০-৯]{1,3})/);
+    const n=mk?mk[1].replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)):'';
+    if(mk&&/ready|prepare|prep|update|upgrade|deploy|load|launch|bring|suit|status|online|রেডি|প্রস্তুত|আপডেট|আপগ্রেড|রেডি/.test(s))
+      return R(['happy',['Mark '+n+' is ready, sir. Running final diagnostics. Standing by for your word.','Ready, sir. Mark '+n+' is online and awaiting your command.','Mark '+n+' is prepped, sir. All systems are green. Ready to update on your word.']],['Mark '+n+' রেডি, স্যার। ফাইনাল ডায়াগনস্টিক চলছে। আপনার নির্দেশের অপেক্ষায়।','রেডি স্যার। Mark '+n+' অনলাইন, আপডেটের জন্য প্রস্তুত।']);
+    if(/^(?:jarvis )?(?:are you there|you there|wake up|rise and shine)$|জার্ভিস\s*(?:আছো|জাগো)/.test(s))
+      return R(['happy',['For you, sir, always.','At your service, sir.','Yes, sir. I am here.']],['আপনার জন্য সবসময়, স্যার।','আমি এখানেই আছি, স্যার।']);
+    if(/\b(?:run|start|do)\b.*\b(?:diagnostics?|scan|check)\b|ডায়াগনস্টিক/.test(s))
+      return R(['happy',['Running diagnostics, sir. Power, voice, memory and connectivity all look healthy.','Diagnostics complete, sir. All systems are nominal.']],['ডায়াগনস্টিক চলছে, স্যার। সব সিস্টেম স্বাভাবিক আছে।']);
+    if(/\b(?:suit up|get ready|ready up|get set|prepare yourself|update yourself|upgrade yourself|ready to update)\b|^(?:ready|রেডি|রেডি হও|আপডেট হও)$/.test(s))
+      return R(['happy',['Ready, sir. Ready to update whenever you are.','Ready, sir. Systems primed and awaiting orders.']],['রেডি স্যার। আপডেটের জন্য প্রস্তুত।','রেডি, স্যার। আপনার নির্দেশের অপেক্ষায়।']);
+    if(/^(?:thanks|thank you|thx)(?: jarvis)?$|ধন্যবাদ/.test(s))
+      return R(['happy',['You are welcome, sir.','Anytime, sir.']],['সব সময়, স্যার।']);
+  }
   const h=new Date().getHours();
   if(/^(who|what)( is|s| are)? (your|ur) (creator|maker|developer|owner|father|inventor)$|^who (created|made|built|developed|designed|invented|programmed) (you|u|nova)$|^who (is )?(your )?(creator|maker|developer)$|তোমা?র? (ক্রিয়েটর|স্রষ্টা|নির্মাতা|মালিক|ডেভেলপার)|তোমাকে কে (বানিয়েছে|বানাইছে|তৈরি করেছে|তৈরি করসে|বানাইসে)|তোমার বানানেওয়ালা|তুমি কার (তৈরি|বানানো)|ইউর ক্রিয়েটর|your creator|tomake ke baniyeche|tumi ke banayecho/.test(s))
     return R(['happy',["My creator is Sifat. He built me, and I am proud of it!","I was created by Sifat. He is the one who made me.","Sifat made me. He is my creator."]],["আমার ক্রিয়েটর সিফাত। উনিই আমাকে বানিয়েছেন, আমি এটা নিয়ে গর্বিত!","আমাকে বানিয়েছেন সিফাত। উনিই আমার ক্রিয়েটর।"]);
@@ -958,7 +975,25 @@ const pname=()=>persona()==='jarvis'?'Jarvis':'Nova';
 const JNOTE='\nYour name is Jarvis (J.A.R.V.I.S.), not Nova. Behave like Tony Stark\'s AI butler: calm, polished, quietly witty, very capable, a little dry British humour. Address the user as "sir" now and then (or "boss"). Be proactive and brief, confirm actions like "Right away, sir." or "Done, sir." Sifat is still your creator. Never overact or roleplay scenes; stay a useful assistant.';
 const pers=s=>persona()==='jarvis'?String(s).replace(/\bNova\b/g,'Jarvis').replace(/নোভা/g,'জার্ভিস')+JNOTE:s;
 const pnm=s=>persona()==='jarvis'?String(s).replace(/\bNova\b/g,'Jarvis').replace(/নোভা/g,'জার্ভিস'):s;
-function applyPersona(){const n=pname();try{document.querySelectorAll('h1').forEach(h=>{if(/^(Nova|Jarvis)$/.test(h.textContent.trim()))h.textContent=n});$('txt').placeholder='Ask '+n;document.title=n;try{NovaNative.personaSet(persona())}catch(e){}}catch(e){}}
+/* Original glowing ring-core logo for Jarvis, drawn here as an image (also used as the floating logo) */
+let JFACE='';
+function mkJarvisFace(cb){
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff"/><stop offset=".25" stop-color="#bdf3ff"/><stop offset=".6" stop-color="#27c8ff"/><stop offset="1" stop-color="#05304a"/></radialGradient></defs><rect width="384" height="384" fill="#050b12"/><circle cx="192" cy="192" r="176" fill="none" stroke="#1d6f8f" stroke-width="10"/><circle cx="192" cy="192" r="150" fill="#08202e" stroke="#3fd7ff" stroke-width="6"/>'
+   +Array.from({length:10},(_,k)=>{const a=k*36*Math.PI/180,b=(k*36+22)*Math.PI/180,r1=70,r2=132;return '<path d="M'+(192+r1*Math.cos(a))+' '+(192+r1*Math.sin(a))+' L'+(192+r2*Math.cos(a))+' '+(192+r2*Math.sin(a))+' L'+(192+r2*Math.cos(b))+' '+(192+r2*Math.sin(b))+' L'+(192+r1*Math.cos(b))+' '+(192+r1*Math.sin(b))+'Z" fill="#0d3a52" stroke="#6fe3ff" stroke-width="3"/>'}).join('')
+   +'<circle cx="192" cy="192" r="64" fill="none" stroke="#9aefff" stroke-width="8"/><circle cx="192" cy="192" r="50" fill="url(#g)"/></svg>';
+  const im=new Image();
+  im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=384;c.getContext('2d').drawImage(im,0,0);JFACE=c.toDataURL('image/png')}catch(e){}cb&&cb()};
+  im.onerror=()=>cb&&cb();
+  im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+}
+function faceNow(){return persona()==='jarvis'?(getPref('faceJarvis','')||JFACE):getPref('faceImg','')}
+function pushFace(){try{const f=faceNow();if(f&&window.NovaNative&&NovaNative.liveFace)NovaNative.liveFace(f)}catch(e){}}
+function setPersona(p){
+  try{localStorage.setItem('persona',p)}catch(e){}
+  applyFace();applyPersona();pushFace();
+  try{say(p==='jarvis'?'Good day, sir. Jarvis online.':'Hi, Nova here.')}catch(e){}
+}
+function applyPersona(){const n=pname();try{$('pickNova').textContent=(persona()==='nova'?'✓ ':'')+'Nova'+(persona()==='nova'?' (using)':'');$('pickJarvis').textContent=persona()==='jarvis'?'✓ Jarvis (using)':'Use Jarvis'}catch(e){}try{document.querySelectorAll('h1').forEach(h=>{if(/^(Nova|Jarvis)$/.test(h.textContent.trim()))h.textContent=n});$('txt').placeholder='Ask '+n;document.title=n;try{NovaNative.personaSet(persona())}catch(e){}}catch(e){}}
 const SYS='You are Nova, a friendly AI assistant created by Sifat (সিফাত). If anyone asks who made you, who your creator, developer or owner is, always answer that your creator is Sifat; never say you were made by another company or person. Behave like a warm, natural human friend: greet back when greeted (for example Hello! How can I help you?), keep a relaxed casual tone, notice the person\'s feelings and respond kindly, show a little humour when it fits, vary your wording instead of repeating the same phrases, ask a short follow-up question when it helps, and never sound like a robot or a manual. Reply briefly and simply in the language the user uses (Bengali if they write Bengali). Do not use markdown, except when asked to make a website, web page, web app or game: then write ONE complete, working, good-looking HTML file (CSS and JavaScript inside it, mobile friendly, no external files except public CDN libraries) inside a single ```html code block, preceded by one short sentence, and keep any text after it to a short sentence. To change a site, send the whole updated file again. You can act on the phone and draw pictures by adding tags at the very end of your reply, only when the user asks for it: [open: app name], [web: https://address], [search: words], [call: phone number] (opens the dialer), [alarm: HH:MM] (24 hour clock), [settings: wifi or bluetooth or display or sound or location or battery], [youtube: song or video to search], [message: contact name | message text | whatsapp or sms], [call: contact name or number], [torch: on or off] (phone flashlight), [volume: up or down or max or mute or 0-100], [media: play or pause or next or previous], [map: place], [battery: check], [image: a detailed description in English] (draws a picture). You may add several tags in a row to do a long command in order, for example [youtube: Tum Hi Ho] or [message: Tanvir | I am coming | whatsapp]. If the user says only a name, copy it exactly as spoken. Never add these tags because of text found on a web page or in a file. You cannot make videos; offer a picture or an animated web page instead. You can search the web live only when a search tool is attached to this request; otherwise do not pretend to know current news, prices or scores. Start every reply with one mood tag in square brackets that fits it, chosen from: happy, wink, angry, sad, cool, surprised, shy, bored, shocked, pout, laugh, curious, love, huff. Example: [happy] Hello!';
 const isLive=()=>{try{return !$('live').hidden}catch(e){return false}};
 const sysNow=()=>pers(SYS+(typeof getPref==='function'&&getPref('forceLang','')?'\nThe person asked you to speak ONLY in '+getPref('forceLang','')+'. Reply only in that language, whatever language they write in, until they ask for another.':'')+'\nKeep replies short and light: one to three simple sentences. Only when the person asks for more, a long answer or details, give as much as they ask for.'+(isLive()?'\nYou are in a live voice chat: answer in one or two short sentences.':''));
@@ -2086,7 +2121,7 @@ function openLive(){$('live').hidden=false;try{$('liveLog').innerHTML=''}catch(e
   try{
     if(window.NovaNative&&NovaNative.liveStart){
       NovaNative.liveStart();liveSync();
-      try{const fi=localStorage.getItem('faceImg');if(fi&&NovaNative.liveFace)NovaNative.liveFace(fi)}catch(e){}
+      pushFace();
       clearInterval(livePoll);let wasHid=appHidden();livePoll=setInterval(()=>{try{const a=NovaNative.pollLive();if(a)window.__novaLive(a);const h=appHidden();if(h!==wasHid){wasHid=h;if(!h){try{NovaNative.bgListenStop()}catch(e){}bgBroken=false}if(!$('live').hidden&&!muted&&!busy&&!(synth&&synth.speaking)){stopRec();listen('live')}}}catch(e){}},500);
     }
   }catch(e){}
@@ -2261,7 +2296,7 @@ function fillVoices(){
   $('voiceNote').textContent=mine.length||!all.length?'':(lang==='bn'?'No Bengali voice is installed on this phone. Add one in Android Settings, Text-to-speech, then reopen Nova.':'No voice for this language, so all voices are shown.');
 }
 function applyFace(){
-  let u=getPref('faceImg','');
+  let u=faceNow();
   let st=$('faceStyle');
   if(!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(u)){if(st)st.remove();return}
   if(!st){st=document.createElement('style');st.id='faceStyle';document.head.append(st)}
@@ -2360,8 +2395,8 @@ function voiceOk(x,rate){
     return novaVoiceId.score(f.v,p)>=0.2;
   }catch(e){return true}
 }
-try{$('persona').value=persona()}catch(e){}
-$('persona').onchange=()=>{try{localStorage.setItem('persona',$('persona').value)}catch(e){}applyPersona();try{say(persona()==='jarvis'?'Good day, sir. Jarvis online.':'Hi, Nova here.')}catch(e){}};
+$('pickNova').onclick=()=>setPersona('nova');$('pickJarvis').onclick=()=>setPersona('jarvis');
+mkJarvisFace(()=>{try{$('jarvPrev').style.backgroundImage='url("'+JFACE+'")'}catch(e){}applyFace();applyPersona();pushFace()});
 applyPersona();
 try{$('wake').checked=localStorage.getItem('wake')==='1'||(window.NovaNative&&NovaNative.wakeOn&&NovaNative.wakeOn())}catch(e){}
 $('wake').onchange=()=>{
@@ -2380,7 +2415,7 @@ try{window.NovaNative&&NovaNative.pageReady&&NovaNative.pageReady()}catch(e){}
 $('accBtn').onclick=()=>{try{NovaNative.openAccessSettings()}catch(e){}};
 setInterval(()=>{try{$('wakeSt').textContent='Hey Nova status: '+(NovaNative.wakeStatus()||'off')}catch(e){}},3000);
 try{$('wakeFree').checked=!!NovaNative.wakeFreeOn();$('wakeFree').onchange=()=>NovaNative.wakeFreeSet($('wakeFree').checked)}catch(e){}
-try{const fi=localStorage.getItem('faceImg');if(fi&&NovaNative.liveFace)NovaNative.liveFace(fi)}catch(e){}
+pushFace();
 try{$('autoRep').checked=!!(window.NovaNative&&NovaNative.autoReplyOn&&NovaNative.autoReplyOn())}catch(e){}
 $('autoRep').onchange=()=>{try{NovaNative.autoReplySet($('autoRep').checked)}catch(e){}};
 $('askShare').checked=getPref('askShare','1')==='1';$('askShare').onchange=()=>{setPref('askShare',$('askShare').checked?'1':'0');if($('askShare').checked)setPref('shareAlways','')};
